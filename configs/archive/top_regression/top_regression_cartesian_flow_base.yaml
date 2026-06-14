@@ -1,0 +1,36 @@
+defaults:
+  - top_regression
+  - _self_
+
+logging:
+  train:
+    experiment_name: Transformer_TopFlow_CartesianLogM_Base
+
+model:
+  output_mode: flow
+  output_dim: 8
+  d_model: 128
+  nhead: 4
+  num_layers: 4
+  dim_feedforward: 512
+  regressor_hidden_dim: 128
+  flow:
+    num_layers: 10
+    hidden_dim: 256
+    num_bins: 10
+    context_projection: true
+    context_dim: 128
+    context_hidden_dim: 256
+  auxiliary:
+    mttbar:
+      enabled: false
+      loss_weight: 0.0
+
+dataset:
+  target:
+    training_parameterisation: cartesian_logm
+    output_dim: 8
+
+train:
+  nll_weighting:
+    enabled: false

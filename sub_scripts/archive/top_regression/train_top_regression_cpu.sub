@@ -1,0 +1,19 @@
+Universe = vanilla
+Executable = /home/leet/TopTransformer/sub_scripts/train_top_regression_cpu.sh
+
++JobBatchName = "TrainTopRegressionCpu"
+
+request_cpus = 16
+request_memory = 16GB
+request_disk = 10GB
+
+Initialdir = /home/leet/TopTransformer/sub_scripts
+
+Log = /home/leet/TopTransformer/sub_scripts/logs/train_top_regression.$(ClusterId).$(ProcId).log
+Output = /home/leet/TopTransformer/sub_scripts/out/train_top_regression.$(ClusterId).$(ProcId).out
+Error = /home/leet/TopTransformer/sub_scripts/err/train_top_regression.$(ClusterId).$(ProcId).err
+
+should_transfer_files = NO
+getenv = True
+
+Queue 1

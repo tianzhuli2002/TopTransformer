@@ -1,0 +1,172 @@
+defaults:
+  - top_regression
+  - _self_
+
+general:
+  mode: train
+  device: gpu
+
+logging:
+  train:
+    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_full/training_logs
+    experiment_name: top_regression_tailaware_full
+
+outputs:
+  base_dir: /home/leet/TopTransformer/runs
+  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_full/run
+
+model:
+  output_mode: flow
+  output_dim: 8
+  d_model: 192
+  nhead: 4
+  num_layers: 5
+  dim_feedforward: 1024
+  regressor_hidden_dim: 256
+  dropout: 0.10
+  regression_pooling: top_queries
+  use_type_embedding: true
+  shared_top_head: false
+  flow:
+    type: conditional_spline
+    context_mode: top_queries
+    linear_mixing: lu
+    num_layers: 14
+    hidden_dim: 384
+    num_bins: 12
+    tail_bound: 4.0
+    dropout: 0.05
+    use_batch_norm: false
+    base_distribution: standard_normal
+    context_projection: true
+    context_dim: 256
+    context_hidden_dim: 512
+    context_dropout: 0.05
+    sample_count: 64
+    eval_sample_count: 16
+    predict_sample_count: 128
+    central_prediction: median
+    sample_chunk_size: 8192
+    latent_clip: 4.0
+    training_sample_loss:
+      enabled: true
+      num_samples: 4
+      loss_weight: 0.01
+      estimator: sample_mean
+      loss: smooth_l1
+      beta: 50.0
+      tail_weight_alpha: 0.75
+      tail_weight_max: 5.0
+      tail_weight_reference: 600.0
+      detach_samples: false
+      run_on_validation: false
+    tail_conditioning:
+      enabled: true
+      bin_edges: [250.0, 600.0, 1000.0, 1500.0, .inf]
+      use_bin_logits: true
+      use_log_mttbar_regression: true
+      feed_into_flow: true
+      bin_embedding_dim: 8
+      regression_embedding_dim: 8
+      loss_weight_class: 0.05
+      loss_weight_regression: 0.03
+      regression_loss: smooth_l1
+  auxiliary:
+    mttbar:
+      enabled: true
+      target: log_mttbar
+      loss: huber
+      loss_weight: 0.05
+      hidden_dim: 128
+      dropout: 0.05
+      huber_delta: 1.0
+      detach_context: false
+      use_projected_context: false
+
+dataset:
+  input_h5_path: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  train_set: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  predict_set: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_odd_100k.h5
+  limit_events: null
+  cache:
+    enabled: true
+    mode: disk
+    naming: simple
+    cache_dir: /data/leet/TopTransformer/data/.transformer_cache/top_regression_tailaware_full
+    force_reload: false
+    rebuild: false
+    chunk_size: 8192
+  train_batch_size: 2048
+  val_batch_size: 4096
+  test_batch_size: 2048
+  train_num_workers: 8
+  val_num_workers: 4
+  test_num_workers: 4
+  predict_num_workers: 4
+  target:
+    training_parameterisation: cartesian_logm
+    output_dim: 8
+    fixed_top_mass:
+      enabled: false
+      mass: 172.5
+
+train:
+  n_epochs: 200
+  monitor_metric: val_loss
+  monitor_mode: min
+  learning_rate: 0.00019174238140216363
+  weight_decay: 3.0e-4
+  optimizer: adamw
+  loss: huber
+  huber_delta: 1.0
+  gradient_clip: 1.0
+  early_stopping_patience: 40
+  lr_scheduler:
+    enabled: true
+    method: reduce_on_plateau
+    monitor: val_loss
+    mode: min
+    factor: 0.7
+    patience: 2
+    min_lr: 1.0e-6
+    threshold: 1.0e-4
+  nll_weighting:
+    enabled: true
+    observable: mttbar
+    basis: truth
+    scheme: power
+    alpha: 0.9759424231521916
+    reference: 500.0
+    min_weight: 1.0
+    max_weight: 2.0
+    normalize_mean: true
+    apply_to_val: false
+  tail_sampler:
+    enabled: true
+    variable: truth_mttbar
+    bin_edges: [250.0, 600.0, 1000.0, 1500.0, .inf]
+    bin_fractions: [0.50, 0.25, 0.20, 0.05]
+    natural_mixture_fraction: 0.25
+    replacement: true
+    seed: 12345
+    min_bin_count: 1
+
+predict:
+  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_full/training_logs
+  output_csv: predictions.csv
+  flow_sample_count: 128
+  save_flow_samples: false
+  strict_checkpoint: true
+  mttbar_summary: sample_mean
+  mttbar_summary_quantile: 0.5
+  mttbar_trim_fraction: 0.1
+
+plotting:
+  prediction_csv: predictions.csv
+  output_dir: null
+  make_png: true
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: 32-true

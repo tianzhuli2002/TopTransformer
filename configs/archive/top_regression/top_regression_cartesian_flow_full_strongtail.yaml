@@ -1,0 +1,64 @@
+defaults:
+  - top_regression_cartesian_flow_wide_transformer
+  - _self_
+
+logging:
+  train:
+    experiment_name: Transformer_TopFlow_FullStrongTail_CartesianLogM
+
+model:
+  output_mode: flow
+  output_dim: 8
+  d_model: 192
+  nhead: 4
+  num_layers: 5
+  dim_feedforward: 1024
+  regressor_hidden_dim: 256
+  flow:
+    num_layers: 14
+    hidden_dim: 384
+    num_bins: 12
+    context_projection: true
+    context_dim: 256
+    context_hidden_dim: 512
+    eval_sample_count: 16
+    predict_sample_count: 128
+    central_prediction: median
+  auxiliary:
+    mttbar:
+      enabled: true
+      target: log_mttbar
+      loss: huber
+      loss_weight: 0.03
+      hidden_dim: 128
+      dropout: 0.05
+      huber_delta: 1.0
+      detach_context: false
+      use_projected_context: false
+
+train:
+  nll_weighting:
+    enabled: true
+    observable: mttbar
+    basis: truth
+    scheme: power
+    alpha: 0.75
+    reference: 500.0
+    min_weight: 1.0
+    max_weight: 5.0
+    normalize_mean: true
+    apply_to_val: false
+
+predict:
+  mttbar_summary: sample_mean
+  flow_sample_count: 128
+  save_flow_samples: false
+
+plotting:
+  bins: 40
+  min_bins: 15
+  adaptive_binning: true
+  adaptive_bin_min_events: 200
+  ratio_panel: true
+  ratio_ylim: [0.5, 1.5]
+  resolution_legend_stats: true

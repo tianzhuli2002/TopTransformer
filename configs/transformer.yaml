@@ -1,0 +1,356 @@
+general:
+  model: transformer
+  mode: train
+  device: cuda
+  seed: 42
+
+logging:
+  level: INFO
+  format: '%(asctime)s | %(levelname)s | %(name)s | %(message)s'
+  datefmt: '%Y-%m-%d %H:%M:%S'
+  colors: auto
+  file: null
+  capture_warnings: true
+  train:
+    output_dir: training_logs
+    experiment_name: Transformer
+
+model:
+  name: transformer
+  d_model: 128
+  nhead: 4
+  num_layers: 4
+  dim_feedforward: 512
+  dropout: 0.1
+  pooling: cls
+  use_type_embedding: true
+  classifier_hidden_dim: 128
+
+dataset:
+  max_jets: 8
+  use_global_token: true
+  global_count_scale: 8
+  # Global information is represented as one token appended to the object
+  # sequence. This is a globals-as-token input scheme, not a separate
+  # cross-attention module. The GLOBAL token has no object-id/PID feature; its
+  # scaled values are zero-padded to the object-token width.
+  global_features: []
+  observables:
+    - INPUTS: JET
+      variables: [e, eta, sin_phi, cos_phi, pt, btag, charge, id]
+      scalers:   [Log, MinMax, MinMax, MinMax, Log, x/6, MinMax, PID]
+      num_particles: 8
+    - INPUTS: LEPTON
+      variables: [e, eta, sin_phi, cos_phi, pt, btag, charge, id]
+      scalers:   [Log, MinMax, MinMax, MinMax, Log, x/6, MinMax, PID]
+      num_particles: 1
+    - INPUTS: MET
+      variables: [e, eta, sin_phi, cos_phi, pt, btag, charge, id]
+      scalers:   [Log, MinMax, MinMax, MinMax, Log, x/6, MinMax, PID]
+      num_particles: 1
+    - INPUTS: GLOBAL
+      variables: [njet, nBJets_90, nBJets_85, nBJets_77, nBJets_70, nBJets_65]
+      scalers:   [x/8, x/8, x/8, x/8, x/8, x/8]
+
+train:
+  n_epochs: 200
+  lr_patience: 30
+  monitor_metric: val_loss
+  monitor_mode: min
+  learning_rate: 3.0e-4
+  weight_decay: 1.0e-4
+  optimizer: adamw
+  loss: bce_logits
+  compile: false
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: 16-mixed
+  log_every_n_steps: 20
+  enable_progress_bar: true
+
+predict:
+  checkpoint_path: training_logs/Transformer/version_0/checkpoints/
+  output_csv: results/predictions/transformer_global_token_predictions.csv
+
+performance:
+  output_dir: results/performance/Transformer/
+  checkpoint_path: training_logs/Transformer/version_0/checkpoints/
+  batch_size: 1024
+  prediction_csv: results/predictions/transformer.csv
+  # Multi-sample evaluation 
+  # samples:
+  #   - name: ttbar_SL
+  #     path: /data/sdellasa/QT_HyPER_Training/tuples_Class/btag/raw/ttbar_SL_odd.h5
+  #     label: 1
+  #     max_events: 10000
+  #   - name: W_jets
+  #     path: /data/sdellasa/QT_HyPER_Training/tuples_Class/btag/raw/W_jets_odd.h5
+  #     label: 0
+  #     max_events: 10000
+  #   - name: Z_jets
+  #     path: /data/sdellasa/QT_HyPER_Training/tuples_Class/btag/raw/Z_jets_odd.h5
+  #     label: 0
+  #     max_events: 10000
+  #   - name: single_top
+  #     path: /data/sdellasa/QT_HyPER_Training/tuples_Class/btag/raw/single_top_odd.h5
+  #     label: 0
+  #     max_events: 10000
+
+input_plots:
+  output_dir: results/input_plots/
+  font_size: 16
+  observables:
+    - INPUTS: JET
+      variable: pt
+      num_particles: 8
+      identifier: "Jet"
+      x_min: 0
+      x_max: 500
+      x_label: "$p_{T}$ [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: eta
+      num_particles: 8
+      identifier: "Jet"
+      x_min: -5
+      x_max: 5
+      x_label: $\eta$
+      y_label: "Events"
+      n_bins: 50
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: phi
+      num_particles: 8
+      identifier: "Jet"
+      x_min: -3.2
+      x_max: 3.2
+      x_label: $\phi$
+      y_label: "Events"
+      n_bins: 64
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: e
+      num_particles: 8
+      identifier: "Jet"
+      x_min: 0
+      x_max: 500
+      x_label: "E [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: btag
+      num_particles: 8
+      identifier: "Jet"
+      x_min: 0
+      x_max: 7
+      x_label: "b-tagging quantile"
+      y_label: "Events"
+      n_bins: 7
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: charge
+      num_particles: 8
+      identifier: "Jet"
+      x_min: -1.5
+      x_max: 1.5
+      x_label: "Charge"
+      y_label: "Events"
+      n_bins: 3
+      density: false
+      log_scale: false
+    - INPUTS: JET
+      variable: id
+      num_particles: 8
+      identifier: "Jet"
+      x_min: -0.5
+      x_max: 5.5
+      x_label: "ID"
+      y_label: "Events"
+      n_bins: 6
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: pt
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: 0
+      x_max: 500
+      x_label: "$p_{T}$ [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: eta
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: -5
+      x_max: 5
+      x_label: $\eta$
+      y_label: "Events"
+      n_bins: 50
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: phi
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: -3.2
+      x_max: 3.2
+      x_label: $\phi$
+      y_label: "Events"
+      n_bins: 64
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: e
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: 0
+      x_max: 500
+      x_label: "E [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: charge
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: -1.5
+      x_max: 1.5
+      x_label: "Charge"
+      y_label: "Events"
+      n_bins: 3
+      density: false
+      log_scale: false
+    - INPUTS: LEPTON
+      variable: id
+      num_particles: 1
+      identifier: "Lepton"
+      x_min: -0.5
+      x_max: 5.5
+      x_label: "ID"
+      y_label: "Events"
+      n_bins: 6
+      density: false
+      log_scale: false
+    - INPUTS: MET
+      variable: pt
+      num_particles: 1
+      identifier: "MET"
+      x_min: 0
+      x_max: 500
+      x_label: "$p_{T}$ [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: MET
+      variable: eta
+      num_particles: 1
+      identifier: "MET"
+      x_min: -5
+      x_max: 5
+      x_label: $\eta$
+      y_label: "Events"
+      n_bins: 50
+      density: false
+      log_scale: false
+    - INPUTS: MET
+      variable: phi
+      num_particles: 1
+      identifier: "MET"
+      x_min: -3.2
+      x_max: 3.2
+      x_label: $\phi$
+      y_label: "Events"
+      n_bins: 64
+      density: false
+      log_scale: false
+    - INPUTS: MET
+      variable: e
+      num_particles: 1
+      identifier: "MET"
+      x_min: 0
+      x_max: 500
+      x_label: "E [GeV]"
+      y_label: "Events"
+      n_bins: 100
+      density: false
+      log_scale: false
+    - INPUTS: MET
+      variable: id
+      num_particles: 1
+      identifier: "MET"
+      x_min: -0.5
+      x_max: 5.5
+      x_label: "ID"
+      y_label: "Events"
+      n_bins: 6
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: njet
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of jets"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: nBJets_90
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of b-jets (90% WP)"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: nBJets_85
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of b-jets (85% WP)"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: nBJets_77
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of b-jets (77% WP)"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: nBJets_70
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of b-jets (70% WP)"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false
+    - INPUTS: GLOBAL
+      variable: nBJets_65
+      x_min: -0.5
+      x_max: 10.5
+      x_label: "Number of b-jets (65% WP)"
+      y_label: "Events"
+      n_bins: 11
+      density: false
+      log_scale: false

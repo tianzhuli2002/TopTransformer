@@ -1,0 +1,25 @@
+defaults:
+  - top_regression_cartesian_flow_tailaware_full
+  - _self_
+
+logging:
+  train:
+    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
+    experiment_name: top_regression_tailaware_2M_smoke
+
+outputs:
+  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/run
+
+dataset:
+  limit_events: 2000000
+  cache:
+    cache_dir: /data/leet/TopTransformer/data/.transformer_cache/top_regression_tailaware_2M_smoke
+
+train:
+  n_epochs: 30
+
+predict:
+  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
+
+plotting:
+  make_png: false

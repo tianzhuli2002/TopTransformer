@@ -1,0 +1,15 @@
+defaults:
+  - top_regression_cartesian_flow_base
+  - _self_
+
+logging:
+  train:
+    experiment_name: Transformer_TopFlow_CartesianLogM_WideFlow
+
+model:
+  flow:
+    num_layers: 14
+    hidden_dim: 384
+    num_bins: 12
+    context_dim: 192
+    context_hidden_dim: 512

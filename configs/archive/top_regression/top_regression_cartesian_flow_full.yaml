@@ -1,0 +1,33 @@
+defaults:
+  - top_regression_cartesian_flow_wide_transformer
+  - _self_
+
+logging:
+  train:
+    experiment_name: Transformer_TopFlow_CartesianLogM_Full
+
+model:
+  auxiliary:
+    mttbar:
+      enabled: true
+      target: log_mttbar
+      loss: huber
+      loss_weight: 0.03
+      hidden_dim: 128
+      dropout: 0.05
+      huber_delta: 1.0
+      detach_context: false
+      use_projected_context: false
+
+train:
+  nll_weighting:
+    enabled: true
+    observable: mttbar
+    basis: truth
+    scheme: power
+    alpha: 0.5
+    reference: 500.0
+    min_weight: 1.0
+    max_weight: 3.0
+    normalize_mean: true
+    apply_to_val: false

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "RecoSB"
+version = "0.1.0"
+authors = [
+  { name="Diego Baron" },
+  { name="Ethan Simpson"},
+  { name="Simon Della Santa"},
+  { name="Timothy Lee"},
+]
+description = "Reconstruction & S/B discrimination studies."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "pandas",
+  "h5py",
+  "matplotlib",
+  "scikit-learn",
+  "hydra-core",
+  "rich",
+  "torch",
+  "torchvision",
+  "torchaudio",
+  "lightning>=2.5.0,<2.6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

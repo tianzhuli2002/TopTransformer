@@ -1,0 +1,30 @@
+run:
+  description: Strong-tail multi-fidelity top-regression tuning.
+  base_output_dir: tuning_studies
+
+stages:
+  - name: phase2_500k_10ep
+    study_config: tuning/study_configs/strongtail_phase2_500k.yaml
+    study_name_suffix: phase2_500k_10ep
+    search_space_mode: sample
+    limit_events: 500000
+    max_epochs: 10
+    n_trials: 40
+    max_parallel: 3
+    cache_dir: /data/leet/TopTransformer/data/.transformer_cache/top_regression_optuna_500k
+    prebuild_cache: false
+    promote_top_n: 8
+
+  - name: phase2_2M_20ep
+    study_config: tuning/study_configs/strongtail_phase2_2M.yaml
+    study_name_suffix: phase2_2M_20ep
+    search_space_mode: fixed_candidates
+    source_stage: phase2_500k_10ep
+    limit_events: 2000000
+    max_epochs: 20
+    n_trials: 8
+    max_parallel: 2
+    cache_dir: /data/leet/TopTransformer/data/.transformer_cache/top_regression_optuna_2M
+    prebuild_cache: true
+    prebuild_epochs: 1
+    promote_top_n: 3

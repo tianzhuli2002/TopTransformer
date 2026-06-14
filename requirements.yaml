@@ -1,0 +1,38 @@
+name: TopTransformer
+
+channels:
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.13
+  - pip
+
+  # Core numerics / IO
+  - numpy
+  - pandas
+  - matplotlib
+  - h5py
+  - scipy
+  - scikit-learn
+  - pyyaml
+
+  # Runtime compatibility on older nodes
+  - libstdcxx-ng>=14
+
+  # Development
+  - ipykernel
+
+  - pip:
+      - hydra-core
+      - omegaconf
+      - rich
+      - tensorboard
+      - nflows
+
+      # PyTorch CUDA 12.8 wheels
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - torch==2.11.*
+      - torchvision
+      - torchaudio
+      - lightning==2.*

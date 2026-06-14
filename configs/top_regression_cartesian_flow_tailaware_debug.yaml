@@ -1,0 +1,57 @@
+defaults:
+  - top_regression_cartesian_flow_tailaware_full
+  - _self_
+
+general:
+  device: cpu
+
+logging:
+  train:
+    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/training_logs
+    experiment_name: top_regression_tailaware_debug
+
+outputs:
+  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/run
+
+dataset:
+  limit_events: 1024
+  cache:
+    cache_dir: /tmp/toptransformer_tailaware_debug_cache
+  train_batch_size: 32
+  val_batch_size: 64
+  test_batch_size: 64
+  train_num_workers: 0
+  val_num_workers: 0
+  test_num_workers: 0
+  predict_num_workers: 0
+
+train:
+  n_epochs: 1
+
+model:
+  d_model: 64
+  nhead: 4
+  num_layers: 2
+  dim_feedforward: 128
+  regressor_hidden_dim: 64
+  flow:
+    num_layers: 4
+    hidden_dim: 64
+    context_dim: 64
+    context_hidden_dim: 128
+    sample_count: 8
+    eval_sample_count: 4
+    predict_sample_count: 8
+    training_sample_loss:
+      num_samples: 2
+
+predict:
+  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/training_logs
+  flow_sample_count: 8
+
+plotting:
+  make_png: false
+
+trainer:
+  accelerator: cpu
+  devices: 1

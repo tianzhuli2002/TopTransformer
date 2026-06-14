@@ -1,0 +1,91 @@
+base:
+  config_name: top_regression_cartesian_flow_tailaware_full
+  experiment_prefix: Optuna_TopFlow_AuxWeighting
+  entrypoint: TopRegression.py
+
+data:
+  train_h5: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  predict_h5: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_odd_100k.h5
+  target_basis: cartesian_logm
+  output_dim: 8
+  cache_enabled: true
+  cache_naming: simple
+  cache_dir: null
+  build_cache_if_missing: true
+
+resources:
+  train_batch_size: 2048
+  val_batch_size: 4096
+  test_batch_size: 2048
+  train_num_workers: 8
+  val_num_workers: 4
+  test_num_workers: 2
+  predict_num_workers: 2
+  accelerator: gpu
+  devices: 1
+  precision: 32-true
+
+trial:
+  max_epochs: 30
+  limit_events: 2000000
+  predict_on_odd: true
+  predict_max_events: 100000
+  flow_sample_count: 64
+  save_flow_samples: false
+  run_plot: true
+
+objective:
+  direction: minimize
+  require_prediction_metrics: true
+  missing_metric_policy: penalty
+  missing_metric_penalty: 1000000.0
+  terms:
+    val_nll: {metric: val_nll, weight: 1.0, transform: minimize}
+    sample_mean_response: {metric: val_mttbar_sample_mean_response_mean, weight: 2.0, target_value: 1.0, transform: abs_difference}
+    q50_response: {metric: val_mttbar_sample_q50_response_mean, fallback_metrics: [val_mttbar_q50_response_mean], weight: 1.0, target_value: 1.0, transform: abs_difference}
+    tail_response: {metric: val_mttbar_tail_gt_1TeV_response, fallback_metrics: [tail_gt_1TeV_response], weight: 4.0, target_value: 1.0, transform: abs_difference}
+    pit_mean: {metric: val_mttbar_truth_pit_mean, weight: 1.0, target_value: 0.5, transform: abs_difference}
+    coverage68: {metric: val_mttbar_sample_68_coverage, weight: 1.0, target_value: 0.68, transform: abs_difference}
+    mae: {metric: val_mttbar_sample_mean_mae, weight: 0.002, transform: minimize}
+
+search_space:
+  model.auxiliary.mttbar.loss_weight:
+    type: categorical
+    choices: [0.003, 0.01, 0.03, 0.1]
+  train.nll_weighting.alpha:
+    type: float
+    low: 0.4
+    high: 0.9
+  train.nll_weighting.max_weight:
+    type: categorical
+    choices: [3.0, 5.0, 7.0]
+  train.nll_weighting.reference:
+    type: categorical
+    choices: [400.0, 500.0, 600.0]
+  predict.mttbar_summary:
+    type: categorical
+    choices: [sample_mean, sample_median, sample_trimmed_mean]
+
+fixed_overrides:
+  general.mode: train
+  general.device: gpu
+  model.output_mode: flow
+  model.output_dim: 8
+  dataset.target.training_parameterisation: cartesian_logm
+  dataset.target.output_dim: 8
+  dataset.cache.enabled: true
+  dataset.cache.naming: simple
+  train.nll_weighting.enabled: true
+  model.auxiliary.mttbar.enabled: true
+
+condor:
+  request_cpus: 12
+  request_memory: 64GB
+  request_disk: 80GB
+  request_gpus: 1
+  requirements: ""
+  getenv: true
+  universe: vanilla
+  poll_interval_seconds: 60
+  max_runtime_hours: 24
+

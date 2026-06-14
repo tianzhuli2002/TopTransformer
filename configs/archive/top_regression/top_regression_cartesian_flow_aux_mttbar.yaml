@@ -1,0 +1,20 @@
+defaults:
+  - top_regression_cartesian_flow_base
+  - _self_
+
+logging:
+  train:
+    experiment_name: Transformer_TopFlow_CartesianLogM_AuxMttbar
+
+model:
+  auxiliary:
+    mttbar:
+      enabled: true
+      target: log_mttbar
+      loss: huber
+      loss_weight: 0.01
+      hidden_dim: 128
+      dropout: 0.05
+      huber_delta: 1.0
+      detach_context: false
+      use_projected_context: false

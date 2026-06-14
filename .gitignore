@@ -1,0 +1,71 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environments
+.env
+.venv/
+venv/
+conda-meta/
+
+# Logs
+*.log
+logs/
+training_logs/
+lightning_logs/
+wandb/
+mlruns/
+
+# Training/evaluation outputs
+runs/
+outputs/
+results/
+condor_outputs/
+slurm_outputs/
+tuning_studies/
+checkpoints/
+.transformer_cache/
+
+# Model/data artefacts
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.pickle
+*.npz
+*.npy
+*.csv
+*.h5
+*.hdf5
+*.root
+*.parquet
+*.feather
+
+# Archives
+*.tgz
+*.tar
+*.tar.gz
+*.zip
+*.gz
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
+
+# Batch-system output logs
+sub_scripts/out/
+sub_scripts/err/
+*.out
+*.err
+
+# Python package build metadata
+*.egg-info/
+build/
+dist/
