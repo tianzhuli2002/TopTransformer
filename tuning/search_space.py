@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import math
 
 
 def suggest_params(trial, search_space: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -36,10 +37,17 @@ def hydra_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
+        if math.isinf(value):
+            return ".inf" if value > 0 else "-.inf"
         return repr(float(value))
+    if isinstance(value, list):
+        return "[" + ",".join(hydra_value(item) for item in value) + "]"
+    if isinstance(value, tuple):
+        return "[" + ",".join(hydra_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{key}:{hydra_value(item)}" for key, item in value.items()) + "}"
     return str(value)
 
 
 def overrides_from_mapping(mapping: dict[str, Any]) -> list[str]:
     return [f"{key}={hydra_value(value)}" for key, value in mapping.items()]
-

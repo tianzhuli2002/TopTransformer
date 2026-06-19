@@ -21,6 +21,14 @@ def main() -> None:
     physical = random_physical(rng, args.n_events, mass=args.fixed_mass, smear_mass=True)
     fixed_physical = random_physical(rng, args.n_events, mass=args.fixed_mass, smear_mass=False)
 
+    if args.parameterisation != "all":
+        fixed_mass = args.fixed_mass if args.fixed_top_mass else None
+        compare_mass = True
+        source = fixed_physical if fixed_mass is not None else physical
+        print(f"=== {args.parameterisation} ===")
+        check_roundtrip(source, args.parameterisation, fixed_top_mass=fixed_mass, compare_mass=compare_mass)
+        return
+
     print("=== cartesian_logm 8D ===")
     check_roundtrip(physical, "cartesian_logm", fixed_top_mass=None, compare_mass=True)
 
@@ -29,6 +37,9 @@ def main() -> None:
 
     print("\n=== ttbar_system 8D fixed-mass experimental ===")
     check_roundtrip(fixed_physical, "ttbar_system", fixed_top_mass=args.fixed_mass, compare_mass=True, loose=True)
+
+    print("\n=== ttbar_system_logdelta_s2 8D variable-mass ===")
+    check_roundtrip(physical, "ttbar_system_logdelta_s2", fixed_top_mass=None, compare_mass=True)
 
 
 def random_physical(rng: np.random.Generator, n: int, *, mass: float, smear_mass: bool) -> np.ndarray:
@@ -78,10 +89,16 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate TopRegression target transforms.")
     parser.add_argument("--n-events", type=int, default=10000)
     parser.add_argument("--fixed-mass", type=float, default=172.5)
+    parser.add_argument("--fixed-top-mass", action="store_true")
+    parser.add_argument(
+        "--parameterisation",
+        default="all",
+        choices=["all", "cartesian_logm", "ttbar_system", "ttbar_system_logdelta_s2", "ttbar_system_cms_zmf"],
+        help="Target basis to validate. Default validates the established regression bases.",
+    )
     parser.add_argument("--seed", type=int, default=12345)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     main()
-

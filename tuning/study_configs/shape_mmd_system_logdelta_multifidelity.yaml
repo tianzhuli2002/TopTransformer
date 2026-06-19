@@ -1,0 +1,29 @@
+run:
+  description: Shape-focused robust-IQR plus MMD tuning for system-logdelta top regression.
+  base_output_dir: tuning_studies
+
+stages:
+  - name: shape_500k_10ep
+    study_config: tuning/study_configs/shape_mmd_system_logdelta_500k.yaml
+    search_space_mode: sample
+    limit_events: 500000
+    max_epochs: 10
+    n_trials: 30
+    max_parallel: 1
+    cache_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/.transformer_cache/shape_mmd_system_logdelta_500k
+    prebuild_cache: true
+    prebuild_epochs: 1
+    promote_top_n: 8
+
+  - name: shape_2M_20ep
+    study_config: tuning/study_configs/shape_mmd_system_logdelta_2M.yaml
+    search_space_mode: fixed_candidates
+    source_stage: shape_500k_10ep
+    limit_events: 2000000
+    max_epochs: 20
+    n_trials: 8
+    max_parallel: 1
+    cache_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/.transformer_cache/shape_mmd_system_logdelta_2M
+    prebuild_cache: true
+    prebuild_epochs: 1
+    promote_top_n: 3

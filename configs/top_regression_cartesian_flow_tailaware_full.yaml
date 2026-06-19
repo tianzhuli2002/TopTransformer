@@ -8,12 +8,12 @@ general:
 
 logging:
   train:
-    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_full/training_logs
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_full/training_logs
     experiment_name: top_regression_tailaware_full
 
 outputs:
-  base_dir: /home/leet/TopTransformer/runs
-  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_full/run
+  base_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_full/run
 
 model:
   output_mode: flow
@@ -152,7 +152,7 @@ train:
     min_bin_count: 1
 
 predict:
-  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_full/training_logs
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_full/training_logs
   output_csv: predictions.csv
   flow_sample_count: 128
   save_flow_samples: false

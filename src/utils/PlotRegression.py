@@ -1491,6 +1491,13 @@ def plot_prediction_csv(
         f"n_rows_read: {len(frame)}",
         f"plots_written: {', '.join(plots_written)}",
         f"columns_found: {', '.join(frame.columns)}",
+        f"target_basis: {cfg.dataset.get('target', {}).get('training_parameterisation', '')}",
+        "observable_losses_enabled: "
+        + ",".join(
+            name
+            for name, section in (cfg.train.get("observable_losses", {}) or {}).items()
+            if bool(section.get("enabled", False))
+        ),
         f"summary_csv: {summary_path}",
         "units_assumption: input CSV values are already in GeV where applicable",
         "top_antitop_mass_direct_range: 165,180",

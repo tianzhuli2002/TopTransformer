@@ -115,6 +115,34 @@ def _plain_config_value(value):
     return value
 
 
+def _normalise_target_cache_metadata(metadata):
+    metadata = dict(_plain_config_value(metadata or {}))
+    target_cfg = metadata.get("target")
+    if isinstance(target_cfg, dict) and "scaler" not in target_cfg:
+        target_cfg = dict(target_cfg)
+        target_cfg["scaler"] = "standard"
+        metadata["target"] = target_cfg
+    if "target_scale_enabled" not in metadata and "target_scale" in metadata:
+        metadata["target_scale_enabled"] = metadata.get("target_scale")
+    if "target_scale" not in metadata and "target_scale_enabled" in metadata:
+        metadata["target_scale"] = metadata.get("target_scale_enabled")
+    if "target_scaler_type" not in metadata and metadata.get("target_scale_enabled") is not None:
+        metadata["target_scaler_type"] = "standard"
+    if "target_center" not in metadata and "target_mean" in metadata:
+        metadata["target_center"] = metadata.get("target_mean")
+    if "target_scale_values" not in metadata and "target_std" in metadata:
+        metadata["target_scale_values"] = metadata.get("target_std")
+    if "target_mean" not in metadata and "target_center" in metadata:
+        metadata["target_mean"] = metadata.get("target_center")
+    if "target_std" not in metadata and "target_scale_values" in metadata:
+        metadata["target_std"] = metadata.get("target_scale_values")
+    if "target_basis" not in metadata and "target_training_parameterisation" in metadata:
+        metadata["target_basis"] = metadata.get("target_training_parameterisation")
+    if "target_dim" not in metadata and "target_output_dim" in metadata:
+        metadata["target_dim"] = metadata.get("target_output_dim")
+    return metadata
+
+
 def _h5_schema_summary(h5_path, paths):
     summary = {}
     with h5py.File(str(h5_path), "r") as h5_file:
@@ -405,6 +433,8 @@ class TransformerH5Dataset(Dataset):
             item_dict["targets"] = torch.tensor(targets, dtype=torch.float32)
             item_dict["targets_unscaled"] = torch.tensor(unscaled, dtype=torch.float32)
             item_dict["targets_physical"] = torch.tensor(physical, dtype=torch.float32)
+            item_dict["target_center"] = torch.tensor(self.target_mean, dtype=torch.float32)
+            item_dict["target_scale_values"] = torch.tensor(self.target_std, dtype=torch.float32)
             item_dict["target_mean"] = torch.tensor(self.target_mean, dtype=torch.float32)
             item_dict["target_std"] = torch.tensor(self.target_std, dtype=torch.float32)
         return item_dict
@@ -530,6 +560,8 @@ class CachedTransformerDataset(Dataset):
             result["targets"] = self.cache_payload["targets"][pos]
             result["targets_unscaled"] = self.cache_payload["targets_unscaled"][pos]
             result["targets_physical"] = self.cache_payload["targets_physical"][pos]
+            result["target_center"] = self.cache_payload.get("target_center", self.cache_payload["target_mean"])
+            result["target_scale_values"] = self.cache_payload.get("target_scale_values", self.cache_payload["target_std"])
             result["target_mean"] = self.cache_payload["target_mean"]
             result["target_std"] = self.cache_payload["target_std"]
         return result
@@ -543,7 +575,7 @@ def _collate_transformer(batch):
         "event_index": torch.stack([item["event_index"] for item in batch]),
     }
     if "targets" in batch[0]:
-        for key in ("targets", "targets_unscaled", "targets_physical", "target_mean", "target_std"):
+        for key in ("targets", "targets_unscaled", "targets_physical", "target_center", "target_scale_values", "target_mean", "target_std"):
             collated[key] = torch.stack([item[key] for item in batch])
     return collated
 
@@ -568,6 +600,9 @@ class TransformerDataModule(L.LightningDataModule):
 
     def _target_parameterisation(self):
         return str(self.config.target.get("training_parameterisation", "logpt_eta_sincos_logm")).strip().lower()
+
+    def _target_scaler_type(self):
+        return str(self.config.target.get("scaler", "standard")).strip().lower()
 
     def _target_components(self):
         return target_components_from_config(self.config.get("target", {}))
@@ -675,7 +710,8 @@ class TransformerDataModule(L.LightningDataModule):
             len(self.test_indices),
         )
         logger.info(
-            "Target scaling mean=%s std=%s",
+            "Target scaling scaler=%s center=%s scale=%s",
+            self._target_scaler_type(),
             np.array2string(self.target_mean, precision=5),
             np.array2string(self.target_std, precision=5),
         )
@@ -747,24 +783,25 @@ class TransformerDataModule(L.LightningDataModule):
         logger.info("Predict dataset instantiated: predict=%d train=0 val=0", len(self.predict_dataset))
         logger.info("Token schema names=%s; dim=%d", token_names, len(token_names))
         logger.info(
-            "Predict target scaling mean=%s std=%s",
+            "Predict target scaling scaler=%s center=%s scale=%s",
+            self._target_scaler_type(),
             np.array2string(self.target_mean, precision=5),
             np.array2string(self.target_std, precision=5),
         )
 
     def _set_target_scaling_from_config(self):
-        mean = self.config.target.get("mean", None)
-        std = self.config.target.get("std", None)
-        if mean is None:
-            mean = [0.0] * self._target_dim()
-        if std is None:
-            std = [1.0] * self._target_dim()
-        self.target_mean = np.asarray(mean, dtype=np.float32)
-        self.target_std = np.maximum(np.asarray(std, dtype=np.float32), 1.0e-6).astype(np.float32)
+        center = self.config.target.get("center", self.config.target.get("mean", None))
+        scale = self.config.target.get("scale_values", self.config.target.get("std", None))
+        if center is None:
+            center = [0.0] * self._target_dim()
+        if scale is None:
+            scale = [1.0] * self._target_dim()
+        self.target_mean = np.asarray(center, dtype=np.float32)
+        self.target_std = np.maximum(np.asarray(scale, dtype=np.float32), 1.0e-6).astype(np.float32)
         if self.target_mean.shape != (self._target_dim(),) or self.target_std.shape != (self._target_dim(),):
             raise ValueError(
                 f"Configured target scaling shape mismatch for {self._target_parameterisation()}: "
-                f"mean={self.target_mean.shape} std={self.target_std.shape} expected=({self._target_dim()},)."
+                f"center={self.target_mean.shape} scale={self.target_std.shape} expected=({self._target_dim()},)."
             )
 
     def _validate_config(self):
@@ -860,12 +897,15 @@ class TransformerDataModule(L.LightningDataModule):
                 np.array2string(raw, precision=5),
                 np.array2string(training, precision=5),
             )
+        diagnostic_limit = int(self.config.target.get("diagnostic_limit", self.config.get("diagnostic_limit", 100000)))
+        diagnostic_limit = max(1, min(len(ds), diagnostic_limit))
         for field in TARGET_FIELDS:
-            arr = np.asarray(ds[field], dtype=np.float64)
+            arr = np.asarray(ds[field][:diagnostic_limit], dtype=np.float64)
             finite = np.isfinite(arr)
             logger.info(
-                "Target %s: finite=%.6f min=%.6g max=%.6g mean=%.6g std=%.6g",
+                "Target %s first_%d: finite=%.6f min=%.6g max=%.6g mean=%.6g std=%.6g",
                 field,
+                diagnostic_limit,
                 float(finite.mean()),
                 float(np.nanmin(arr[finite])) if finite.any() else float("nan"),
                 float(np.nanmax(arr[finite])) if finite.any() else float("nan"),
@@ -927,6 +967,9 @@ class TransformerDataModule(L.LightningDataModule):
         if fixed_mass is not None:
             mass_tag = str(float(fixed_mass)).replace(".", "p")
             basis = f"{basis}_fixedm{mass_tag}"
+        scaler_type = self._target_scaler_type()
+        if scaler_type != "standard":
+            basis = f"{basis}_{scaler_type}"
         return _safe_cache_name(basis)
 
     def _simple_cache_stem(self, h5_path=None):
@@ -1003,14 +1046,25 @@ class TransformerDataModule(L.LightningDataModule):
             "target_path": str(self.config.target.get("path", "/TARGETS/TOP")),
             "target_fields": list(TARGET_FIELDS),
             "target_components": list(self._target_components()),
+            "target_basis": self._target_parameterisation(),
             "target_training_parameterisation": self._target_parameterisation(),
+            "target_dim": int(self.config.target.get("output_dim", self._target_dim())),
             "target_output_dim": int(self.config.target.get("output_dim", self._target_dim())),
             "target_scale": bool(self.config.target.get("scale", False)),
+            "target_scale_enabled": bool(self.config.target.get("scale", False)),
+            "target_scaler_type": self._target_scaler_type(),
+            "target_center": self.target_mean.tolist() if self.target_mean is not None else None,
+            "target_scale_values": self.target_std.tolist() if self.target_std is not None else None,
             "target_mean": self.target_mean.tolist() if self.target_mean is not None else None,
             "target_std": self.target_std.tolist() if self.target_std is not None else None,
             "scaler_state": _plain_config_value(self.scaler_state),
             "has_targets": bool(has_targets),
             "model_output_mode": str(self.full_config.model.get("output_mode", "deterministic")),
+            "observable_losses_enabled": [
+                name
+                for name, section in _plain_config_value(self.full_config.train.get("observable_losses", {}) or {}).items()
+                if isinstance(section, dict) and bool(section.get("enabled", False))
+            ],
             "cache_chunk_size": int(self.config.get("cache", {}).get("chunk_size", 8192)),
         }
 
@@ -1028,6 +1082,7 @@ class TransformerDataModule(L.LightningDataModule):
             "runtime_input_h5_path",
             "source_h5_path",
             "model_output_mode",
+            "observable_losses_enabled",
         }
 
         return {
@@ -1273,6 +1328,7 @@ class TransformerDataModule(L.LightningDataModule):
             ("target_output_dim", metadata.get("target_output_dim")),
             ("token_feature_dim", metadata.get("token_feature_dim")),
             ("target_basis", metadata.get("target_training_parameterisation")),
+            ("target_scaler_type", metadata.get("target_scaler_type")),
             ("target_components", metadata.get("target_components")),
         )
         for key, expected in checks:
@@ -1352,7 +1408,7 @@ class TransformerDataModule(L.LightningDataModule):
         for candidate in sorted(self._cache_dir(self.h5_path).glob(pattern)):
             try:
                 payload = torch.load(candidate, map_location="cpu", weights_only=False)
-                ok, reason = self._cache_payload_matches_config(
+                ok, reason = self._cache_payload_is_structurally_compatible(
                     payload,
                     selected_indices,
                     metadata,
@@ -1387,6 +1443,7 @@ class TransformerDataModule(L.LightningDataModule):
 
             # Model/training runtime only. Does not change cached tensors.
             "model_output_mode",
+            "observable_losses_enabled",
         }
 
         predict_ignored = set()
@@ -1398,7 +1455,11 @@ class TransformerDataModule(L.LightningDataModule):
                     "random_seed",
                     "target_mean",
                     "target_std",
+                    "target_center",
+                    "target_scale_values",
                     "target_scale",
+                    "target_scale_enabled",
+                    "target_scaler_type",
                     "target",
                     "has_targets",
                 }
@@ -1406,8 +1467,8 @@ class TransformerDataModule(L.LightningDataModule):
 
         ignored = always_ignored | predict_ignored
 
-        actual = _plain_config_value(actual or {})
-        expected = _plain_config_value(expected or {})
+        actual = _normalise_target_cache_metadata(actual)
+        expected = _normalise_target_cache_metadata(expected)
 
         missing = sorted(set(expected) - set(actual) - ignored)
         if missing:
@@ -1424,8 +1485,14 @@ class TransformerDataModule(L.LightningDataModule):
                     "target",
                     "target_fields",
                     "target_components",
+                    "target_basis",
                     "target_training_parameterisation",
+                    "target_dim",
                     "target_output_dim",
+                    "target_scale_enabled",
+                    "target_scaler_type",
+                    "target_center",
+                    "target_scale_values",
                     "target_mean",
                     "target_std",
                     "token_schema_names",
@@ -1477,6 +1544,8 @@ class TransformerDataModule(L.LightningDataModule):
             "h5_basename": h5_path.stem,
             "dataset_name": key_metadata.get("dataset_id"),
             "target_basis": key_metadata.get("target_training_parameterisation"),
+            "target_scaler_type": key_metadata.get("target_scaler_type"),
+            "target_dim": key_metadata.get("target_dim"),
             "target_output_dim": key_metadata.get("target_output_dim"),
             "dataset_id": key_metadata.get("dataset_id"),
             "runtime_input_h5_path": str(self.h5_path),
@@ -1498,6 +1567,9 @@ class TransformerDataModule(L.LightningDataModule):
             "target_path": key_metadata.get("target_path"),
             "target_fields": key_metadata.get("target_fields"),
             "target_components": key_metadata.get("target_components"),
+            "target_scale_enabled": key_metadata.get("target_scale"),
+            "target_scale_values": key_metadata.get("target_scale_values"),
+            "target_center": key_metadata.get("target_center"),
             "target_mean": key_metadata.get("target_mean"),
             "target_std": key_metadata.get("target_std"),
             "selected_indices_hash": key_metadata.get("selected_indices_hash"),
@@ -1505,6 +1577,7 @@ class TransformerDataModule(L.LightningDataModule):
             "limit_events": key_metadata.get("limit_events"),
             "cache_chunk_size": key_metadata.get("cache_chunk_size"),
             "model_output_mode": key_metadata.get("model_output_mode"),
+            "observable_losses_enabled": key_metadata.get("observable_losses_enabled"),
             "input_h5_size_bytes": key_metadata.get("input_h5_size_bytes"),
             "input_schema": key_metadata.get("input_schema"),
         }
@@ -1575,45 +1648,13 @@ class TransformerDataModule(L.LightningDataModule):
                     return False, f"missing target payload key {key}"
                 if tuple(payload[key].shape) != shape or payload[key].dtype != dtype:
                     return False, f"{key} shape or dtype is invalid"
-        return True, "ok"
-
-    def _cache_payload_matches_config(self, payload, selected_indices, metadata, *, require_targets, predict_relaxed=False):
-        try:
-            tokens = payload["tokens"]
-            type_ids = payload["type_ids"]
-            padding_mask = payload["padding_mask"]
-            indices = payload["indices"]
-            payload_metadata = payload.get("metadata", {})
-        except (TypeError, KeyError) as exc:
-            return False, f"missing payload key: {exc}"
-
-        expected_shape = (len(selected_indices), self._configured_total_tokens(), int(metadata["token_feature_dim"]))
-        if tuple(tokens.shape) != expected_shape:
-            return False, f"tokens shape {tuple(tokens.shape)} != {expected_shape}"
-        if tokens.dtype != torch.float32:
-            return False, f"tokens dtype {tokens.dtype} != torch.float32"
-        if tuple(type_ids.shape) != expected_shape[:2] or type_ids.dtype != torch.long:
-            return False, "type_ids shape or dtype is invalid"
-        if tuple(padding_mask.shape) != expected_shape[:2] or padding_mask.dtype != torch.bool:
-            return False, "padding_mask shape or dtype is invalid"
-        if tuple(indices.shape) != (len(selected_indices),) or indices.dtype != torch.long:
-            return False, "indices shape or dtype is invalid"
-        if not torch.equal(indices.cpu(), torch.as_tensor(selected_indices, dtype=torch.long)):
-            return False, "selected event indices differ"
-        if require_targets:
-            target_dim = int(metadata["target_output_dim"])
-            for key, shape, dtype in (
-                ("targets", (len(selected_indices), target_dim), torch.float32),
-                ("targets_unscaled", (len(selected_indices), target_dim), torch.float32),
-                ("targets_physical", (len(selected_indices), 8), torch.float32),
-                ("target_mean", (target_dim,), torch.float32),
-                ("target_std", (target_dim,), torch.float32),
-            ):
-                if key not in payload:
-                    return False, f"missing target payload key {key}"
-                if tuple(payload[key].shape) != shape or payload[key].dtype != dtype:
+            for key in ("target_center", "target_scale_values"):
+                if key in payload and (tuple(payload[key].shape) != (target_dim,) or payload[key].dtype != torch.float32):
                     return False, f"{key} shape or dtype is invalid"
-        return self._metadata_matches(payload_metadata, metadata, predict_relaxed=predict_relaxed)
+        ok, reason = self._metadata_matches(payload_metadata, metadata, predict_relaxed=predict_relaxed)
+        if not ok:
+            return ok, reason
+        return True, "ok"
 
     def _build_cache_payload(self, selected_indices, metadata, *, require_targets):
         return self._build_cache_payload_eventwise_reference(selected_indices, metadata, require_targets=require_targets)
@@ -1661,6 +1702,8 @@ class TransformerDataModule(L.LightningDataModule):
                     "targets": targets,
                     "targets_unscaled": targets_unscaled,
                     "targets_physical": targets_physical,
+                    "target_center": torch.as_tensor(self.target_mean, dtype=torch.float32),
+                    "target_scale_values": torch.as_tensor(self.target_std, dtype=torch.float32),
                     "target_mean": torch.as_tensor(self.target_mean, dtype=torch.float32),
                     "target_std": torch.as_tensor(self.target_std, dtype=torch.float32),
                 }
@@ -1754,6 +1797,8 @@ class TransformerDataModule(L.LightningDataModule):
                     "targets": targets,
                     "targets_unscaled": targets_unscaled,
                     "targets_physical": targets_physical,
+                    "target_center": torch.as_tensor(self.target_mean, dtype=torch.float32),
+                    "target_scale_values": torch.as_tensor(self.target_std, dtype=torch.float32),
                     "target_mean": torch.as_tensor(self.target_mean, dtype=torch.float32),
                     "target_std": torch.as_tensor(self.target_std, dtype=torch.float32),
                 }
@@ -1849,14 +1894,26 @@ class TransformerDataModule(L.LightningDataModule):
             eps=float(self.config.target.get("eps", 1.0e-6)),
             fixed_top_mass=self._fixed_top_mass(),
         )
-        mean = arr.mean(axis=0).astype(np.float32)
-        std = arr.std(axis=0).astype(np.float32)
+        scaler_type = self._target_scaler_type()
+        if scaler_type == "standard":
+            mean = arr.mean(axis=0).astype(np.float32)
+            std = arr.std(axis=0).astype(np.float32)
+        elif scaler_type == "robust_iqr":
+            mean = np.median(arr, axis=0).astype(np.float32)
+            q25, q75 = np.percentile(arr, [25.0, 75.0], axis=0)
+            std = (q75 - q25).astype(np.float32)
+        else:
+            raise ValueError("dataset.target.scaler must be one of: standard, robust_iqr.")
         std = np.maximum(std, 1.0e-6).astype(np.float32)
         if not bool(self.config.target.get("scale", False)):
             mean = np.zeros_like(mean, dtype=np.float32)
             std = np.ones_like(std, dtype=np.float32)
+        probe = arr[: min(128, arr.shape[0])].astype(np.float32)
+        restored = ((probe - mean) / std) * std + mean
+        if not np.allclose(restored, probe, rtol=1.0e-5, atol=1.0e-5):
+            raise ValueError(f"Target {scaler_type} scaling round-trip validation failed.")
         logger.info("Target components: %s", self._target_components())
-        logger.info("Fitted target scaling from %d events in %.2f s.", len(sorted_idx), time.perf_counter() - start)
+        logger.info("Fitted %s target scaling from %d events in %.2f s.", scaler_type, len(sorted_idx), time.perf_counter() - start)
         return mean, std
 
     def unscale_targets(self, values):

@@ -1,0 +1,58 @@
+defaults:
+  - top_regression_cartesian_flow_tailaware_full
+  - _self_
+
+logging:
+  train:
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_full/training_logs
+    experiment_name: top_regression_system_logdelta_full
+
+outputs:
+  base_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_full/run
+
+model:
+  output_dim: 8
+  flow:
+    training_sample_loss:
+      enabled: false
+
+dataset:
+  input_h5_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  train_set: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  predict_set: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/TtbarDilepton_TopRegression_partonic_truth_9M_odd_100k.h5
+  cache:
+    cache_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/.transformer_cache/top_regression_system_logdelta_full
+  target:
+    training_parameterisation: ttbar_system_logdelta_s2
+    output_dim: 8
+    fixed_top_mass:
+      enabled: false
+      mass: 172.5
+
+train:
+  observable_losses:
+    q50_log_mttbar:
+      enabled: true
+      weight: 0.05
+      beta: 0.05
+      bins: [250, 400, 600, 800, 1000, 1500]
+      min_bin_count: 4
+      num_samples: 8
+      use_log: true
+    mttbar_response:
+      enabled: true
+      weight: 0.02
+      bins: [250, 400, 600, 800, 1000, 1500]
+      min_bin_count: 4
+      use_log_response: true
+    crps_log_mttbar:
+      enabled: true
+      weight: 0.02
+      bins: [250, 400, 600, 800, 1000, 1500]
+      min_bin_count: 4
+      num_samples: 8
+      use_log: true
+
+predict:
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_full/training_logs

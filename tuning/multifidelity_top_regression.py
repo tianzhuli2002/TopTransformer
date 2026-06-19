@@ -19,7 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run staged multi-fidelity TopRegression Optuna studies.")
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--run-name", required=True)
-    parser.add_argument("--mode", choices=["local", "condor"], default="condor")
+    parser.add_argument("--mode", choices=["local", "condor", "slurm"], default="condor")
     parser.add_argument("--dry-run", type=str_to_bool, default=False)
     parser.add_argument("--submit-retries", type=int, default=3)
     parser.add_argument("--submit-retry-sleep", type=int, default=60)

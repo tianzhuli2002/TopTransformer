@@ -1194,6 +1194,12 @@ def predict(datamodule, model, cfg) -> None:
         "model_checkpoint_dir": str(Path(checkpoint_path).parent),
         "input_h5_path": str(cfg.dataset.get("input_h5_path", "")),
         "target_source": str(cfg.dataset.get("target", {}).get("source", "")),
+        "target_basis": str(cfg.dataset.get("target", {}).get("training_parameterisation", "")),
+        "observable_losses_enabled": ",".join(
+            name
+            for name, section in (cfg.train.get("observable_losses", {}) or {}).items()
+            if bool(section.get("enabled", False))
+        ),
         "output_csv": str(output_csv),
         "n_predictions": str(prediction_info["n_predictions"]),
         "has_truth": str(bool(prediction_info["has_truth"])).lower(),

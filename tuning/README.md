@@ -24,6 +24,83 @@ prediction caches exist before parallel trials start.
 
 The Condor controller polls jobs and writes Optuna state from the login process. Run real studies in `tmux` or `nohup` so logout does not kill the controller.
 
+## Manchester CSF3 Slurm Shape-MMD Studies
+
+Dry-run the Manchester shape-focused Slurm plan:
+
+```bash
+python tuning/multifidelity_top_regression.py \
+  --plan tuning/study_configs/shape_mmd_system_logdelta_multifidelity.yaml \
+  --run-name shape_mmd_system_logdelta_dryrun \
+  --mode slurm \
+  --dry-run true
+```
+
+Run the Manchester Slurm study for real:
+
+```bash
+tmux new -s optuna_shape_mmd
+
+cd /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer
+
+python tuning/multifidelity_top_regression.py \
+  --plan tuning/study_configs/shape_mmd_system_logdelta_multifidelity.yaml \
+  --run-name shape_mmd_system_logdelta_v1 \
+  --mode slurm \
+  --dry-run false
+```
+
+The Slurm backend writes per-trial `command.sh`, `run_slurm_trial.sh`,
+`slurm_job_id.txt`, `slurm_submit_attempts.json`, `trial_exit_code.txt`,
+`slurm.stdout.log`, and `slurm.stderr.log` under
+`tuning_studies/<study>/<stage>/trials/trial_XXX/`. Dry runs create these files
+but do not call `sbatch`.
+
+## UChicago Condor Studies
+
+Condor dry-run:
+
+```bash
+python tuning/optuna_top_regression.py \
+  --study-config tuning/study_configs/strongtail_tailaware_500k.yaml \
+  --study-name condor_compat_dryrun \
+  --mode condor \
+  --n-trials 2 \
+  --max-parallel 1 \
+  --limit-events 1024 \
+  --max-epochs 1 \
+  --dry-run true
+```
+
+Run the UChicago Condor study for real:
+
+```bash
+python tuning/multifidelity_top_regression.py \
+  --plan tuning/study_configs/strongtail_tailaware_multifidelity.yaml \
+  --run-name topflow_strongtail_tailaware_v1 \
+  --mode condor \
+  --dry-run false
+```
+
+## Summarising and Promotion
+
+After a stage completes, promoted candidates are written to
+`promoted_candidates.json` and `promoted_candidates.csv`. Rebuild them manually
+with:
+
+```bash
+python tuning/promote_candidates.py \
+  tuning_studies/shape_mmd_system_logdelta_v1/shape_500k_10ep \
+  --top-n 8
+```
+
+Print a compact stage or run summary with:
+
+```bash
+python tuning/summarise_multifidelity.py \
+  tuning_studies/shape_mmd_system_logdelta_v1
+```
+
 Dry-run the full staged plan:
 
 ```bash

@@ -17,6 +17,19 @@ SUMMARY_FILES = (
     "mttbar_binned_response_compact_summary.json",
     "mttbar_pit_summary.csv",
     "resolution_summary.csv",
+    # Shape-summary outputs. Final stable Optuna names include:
+    # shape_pred_mttbar_q50_global_response, shape_pred_mttbar_sample_mean_response_bin_gt_1500,
+    # shape_q50_truth_gt_1500_to_pred_1000_1500_frac, shape_q50_spectrum_ratio_gt_1500,
+    # shape_cms_mttbar_rmse_bin_gt_1500, shape_cms_ttbar_pt_rmse_global, and related names.
+    "estimator_global_summary.csv",
+    "binned_response_summary.csv",
+    "tail_summary.csv",
+    "spectrum_count_ratios_q50.csv",
+    "pred_bin_composition_q50.csv",
+    "migration_matrix_q50_counts.csv",
+    "migration_matrix_q50_row_norm.csv",
+    "migration_matrix_q50_col_norm.csv",
+    "cms_style_rmse_bias_summary.csv",
 )
 
 
@@ -94,6 +107,20 @@ def _read_csv_summary(path: Path) -> dict[str, Any]:
         return _rows_by_observable_estimator(rows)
     if name == "mttbar_binned_response_summary.csv":
         return _rows_by_mttbar_bin(rows)
+    if name == "estimator_global_summary.csv":
+        return _shape_estimator_global(rows)
+    if name == "binned_response_summary.csv":
+        return _shape_binned_response(rows)
+    if name == "tail_summary.csv":
+        return _shape_tail_summary(rows)
+    if name == "spectrum_count_ratios_q50.csv":
+        return _shape_spectrum_ratios(rows)
+    if name == "pred_bin_composition_q50.csv":
+        return _shape_pred_bin_composition(rows)
+    if name.startswith("migration_matrix_q50_"):
+        return _shape_migration_matrix(rows, name)
+    if name == "cms_style_rmse_bias_summary.csv":
+        return _shape_cms_summary(rows)
     prefix = path.stem
     return {f"{prefix}_{key}": value for key, value in rows[0].items()}
 
@@ -135,6 +162,172 @@ def _rows_by_mttbar_bin(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 out[f"val_mttbar_{key}_bin_{label}"] = value
                 out[f"mttbar_{key}_bin_{label}"] = value
     return out
+
+
+def _shape_estimator_global(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        estimator = _estimator_token(_first_present(row, ("estimator", "pred_col", "prediction", "name")))
+        observable = _clean_token(_first_present(row, ("observable", "quantity", "target", "truth_col")) or "mttbar")
+        if not estimator:
+            continue
+        for metric in ("response", "bias", "mae", "rmse"):
+            value = _first_present(row, (metric, f"global_{metric}", f"{metric}_mean"))
+            if value is not None:
+                out[f"shape_pred_{observable}_{estimator}_global_{metric}"] = value
+    return out
+
+
+def _shape_binned_response(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        estimator = _estimator_token(_first_present(row, ("estimator", "pred_col", "prediction", "name")))
+        observable = _clean_token(_first_present(row, ("observable", "quantity", "target", "truth_col")) or "mttbar")
+        label = _normalise_bin_label(_first_present(row, ("bin", "truth_bin", "label", "bin_label")))
+        if not estimator or not label:
+            continue
+        response = _first_present(row, ("response", "response_mean", "mean_response"))
+        if response is not None:
+            out[f"shape_pred_{observable}_{estimator}_response_bin_{label}"] = response
+    return out
+
+
+def _shape_tail_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        estimator = _estimator_token(_first_present(row, ("estimator", "pred_col", "prediction", "name")) or "q50")
+        threshold = _threshold_token(_first_present(row, ("threshold", "cut", "mttbar_threshold")))
+        if not threshold:
+            continue
+        truth = _first_present(row, ("truth_frac", "truth_fraction", "frac_truth", "truth"))
+        pred = _first_present(row, ("pred_frac", "pred_fraction", "frac_pred", "pred"))
+        if truth is not None:
+            out[f"shape_{estimator}_truth_gt_{threshold}_frac"] = truth
+        if pred is not None:
+            out[f"shape_{estimator}_pred_gt_{threshold}_frac"] = pred
+    return out
+
+
+def _shape_spectrum_ratios(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        label = _normalise_bin_label(_first_present(row, ("bin", "truth_bin", "label", "bin_label")))
+        ratio = _first_present(row, ("ratio", "pred_over_truth", "count_ratio", "pred_truth_ratio"))
+        if label and ratio is not None:
+            out[f"shape_q50_spectrum_ratio_{label}"] = ratio
+    return out
+
+
+def _shape_pred_bin_composition(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        pred_label = _normalise_bin_label(_first_present(row, ("pred_bin", "prediction_bin", "bin", "label")))
+        truth_label = _normalise_bin_label(_first_present(row, ("truth_bin", "source_truth_bin", "component")))
+        frac = _first_present(row, ("frac", "fraction", "row_fraction", "col_fraction"))
+        if pred_label and truth_label and frac is not None:
+            out[f"shape_q50_pred_{pred_label}_from_truth_{truth_label}_frac"] = frac
+    return out
+
+
+def _shape_migration_matrix(rows: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "row_norm" in name:
+        prefix = "truth"
+    elif "col_norm" in name:
+        prefix = "pred"
+    else:
+        prefix = "count"
+    for row in rows:
+        truth_label = _normalise_bin_label(_first_present(row, ("truth_bin", "bin", "row", "")))
+        if not truth_label:
+            continue
+        for key, value in row.items():
+            pred_label = _normalise_bin_label(key)
+            if not pred_label or pred_label == truth_label:
+                continue
+            if prefix == "truth":
+                out[f"shape_q50_truth_{truth_label}_to_pred_{pred_label}_frac"] = value
+            elif prefix == "pred":
+                out[f"shape_q50_pred_{pred_label}_from_truth_{truth_label}_frac"] = value
+            else:
+                out[f"shape_q50_migration_count_truth_{truth_label}_pred_{pred_label}"] = value
+    return out
+
+
+def _shape_cms_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        observable = _clean_token(_first_present(row, ("observable", "quantity", "truth_col")) or "mttbar")
+        label = _normalise_bin_label(_first_present(row, ("bin", "truth_bin", "label", "bin_label")) or "global")
+        for metric in ("rmse", "bias"):
+            value = _first_present(row, (metric, f"{metric}_mean"))
+            if value is None:
+                continue
+            if label == "global":
+                out[f"shape_cms_{observable}_{metric}_global"] = value
+            else:
+                out[f"shape_cms_{observable}_{metric}_bin_{label}"] = value
+    return out
+
+
+def _first_present(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    lower = {str(key).strip().lower(): value for key, value in row.items()}
+    for key in keys:
+        if key in row and row[key] not in {None, ""}:
+            return row[key]
+        value = lower.get(str(key).strip().lower())
+        if value not in {None, ""}:
+            return value
+    return None
+
+
+def _clean_token(value: Any) -> str:
+    text = str(value or "").strip()
+    for prefix in ("pred_", "truth_"):
+        if text.startswith(prefix):
+            text = text[len(prefix) :]
+    return text.replace("sample_mean", "sample_mean").replace("sample_median", "q50").replace("q50", "q50")
+
+
+def _estimator_token(value: Any) -> str:
+    text = _clean_token(value)
+    for prefix in ("mttbar_", "top_", "ttbar_"):
+        if text.startswith(prefix):
+            text = text[len(prefix) :]
+    aliases = {
+        "sample_median": "q50",
+        "median": "q50",
+        "component_central": "component_central",
+        "mean": "sample_mean",
+    }
+    return aliases.get(text, text)
+
+
+def _threshold_token(value: Any) -> str:
+    if value is None:
+        return ""
+    try:
+        return str(int(float(value)))
+    except (TypeError, ValueError):
+        text = str(value).lower().strip().replace("gev", "")
+        match = __import__("re").search(r"(\d+(?:\.\d+)?)", text)
+        return str(int(float(match.group(1)))) if match else ""
+
+
+def _normalise_bin_label(value: Any) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip().lower()
+    if not text:
+        return ""
+    text = text.replace("[", "").replace(")", "").replace("(", "").replace("]", "")
+    text = text.replace(",", "_").replace("-", "_").replace(" ", "_")
+    text = text.replace(">=_", "gt_").replace(">=", "gt_").replace("ge_", "gt_").replace(">", "gt_")
+    text = text.replace(".0", "")
+    text = text.replace("__", "_").strip("_")
+    if text in {"truth_bin", "pred_bin", "bin", "label", "row"}:
+        return ""
+    return text
 
 
 def _derive_tail_metrics(metrics: dict[str, float]) -> None:

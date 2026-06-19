@@ -11,6 +11,8 @@ import torch.nn.functional as F
 
 from src.data.DataModuleTransformer import token_feature_dim_from_dataset_cfg
 from src.data.RegressionTargets import fixed_top_mass_value, target_components_from_config
+from src.losses.mmd import multi_kernel_mmd
+from src.physics.ttbar_system_basis import ttbar_system_cms_zmf_to_physical, ttbar_system_logdelta_s2_to_physical
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,12 @@ def training_to_physical_batch(
         return physical.reshape(*original_shape, 8)
     if parameterisation == "ttbar_system":
         raise ValueError("ttbar_system target training is experimental; use tools/validate_top_target_transforms.py before enabling training.")
+    if parameterisation == "ttbar_system_logdelta_s2":
+        physical = ttbar_system_logdelta_s2_to_physical(flat, eps=eps)
+        return physical.reshape(*original_shape, 8)
+    if parameterisation == "ttbar_system_cms_zmf":
+        physical = ttbar_system_cms_zmf_to_physical(flat, eps=eps)
+        return physical.reshape(*original_shape, 8)
     raise ValueError(f"Unsupported target.training_parameterisation={parameterisation!r}.")
 
 
@@ -522,6 +530,7 @@ class TransformerModel(L.LightningModule):
         self.tail_regression_embedding = None
         self.tail_conditioning_context_extra_dim = 0
         self.aux_mttbar_cfg = config.model.get("auxiliary", {}).get("mttbar", {})
+        self.observable_losses_cfg = config.train.get("observable_losses", {})
         self.aux_mttbar_enabled = bool(self.aux_mttbar_cfg.get("enabled", False))
         self.aux_mttbar_loss_weight = float(self.aux_mttbar_cfg.get("loss_weight", 0.0))
         self.aux_mttbar_use_projected_context = bool(self.aux_mttbar_cfg.get("use_projected_context", False))
@@ -604,7 +613,12 @@ class TransformerModel(L.LightningModule):
             )
         self.config = config.train
         self.full_config = config
-        self.log_every_n_steps = int(config.get("trainer", {}).get("log_every_n_steps", 20))
+        self.log_every_n_steps = int(
+            config.get("logging", {}).get("train", {}).get(
+                "step_time_log_interval",
+                config.get("trainer", {}).get("log_every_n_steps", 20),
+            )
+        )
         self._logged_first_train_batch = False
         self._train_step_times = []
         self._validation_preds = []
@@ -663,6 +677,13 @@ class TransformerModel(L.LightningModule):
                 float(self.training_sample_loss_cfg.get("tail_weight_max", 5.0)),
                 bool(self.training_sample_loss_cfg.get("detach_samples", False)),
             )
+        enabled_observable_losses = [
+            name
+            for name in ("q50_log_mttbar", "mttbar_response", "crps_log_mttbar", "mmd_top_system")
+            if bool(self.observable_losses_cfg.get(name, {}).get("enabled", False))
+        ]
+        if enabled_observable_losses:
+            logger.info("Observable mttbar losses enabled: %s.", ", ".join(enabled_observable_losses))
         if self.aux_mttbar_enabled:
             logger.info(
                 "Auxiliary mttbar head enabled: target=%s loss=%s loss_weight=%s hidden_dim=%s "
@@ -751,6 +772,111 @@ class TransformerModel(L.LightningModule):
             fixed_top_mass=self.fixed_top_mass,
         )
         return mttbar_from_physical(physical)
+
+    def _physical_top_system_features(self, physical: torch.Tensor) -> dict[str, torch.Tensor]:
+        if physical.ndim != 2 or physical.shape[1] != 8:
+            raise ValueError(f"Expected physical top/antitop tensor with shape (N, 8), got {tuple(physical.shape)}.")
+        eps = float(self.full_config.dataset.target.get("eps", 1.0e-6))
+        top_pt, top_eta, top_phi, top_m = physical[:, 0], physical[:, 1], physical[:, 2], physical[:, 3]
+        at_pt, at_eta, at_phi, at_m = physical[:, 4], physical[:, 5], physical[:, 6], physical[:, 7]
+        top_px = top_pt * torch.cos(top_phi)
+        top_py = top_pt * torch.sin(top_phi)
+        top_pz = top_pt * torch.sinh(top_eta)
+        top_e = torch.sqrt(torch.clamp(top_px**2 + top_py**2 + top_pz**2 + top_m**2, min=0.0))
+        at_px = at_pt * torch.cos(at_phi)
+        at_py = at_pt * torch.sin(at_phi)
+        at_pz = at_pt * torch.sinh(at_eta)
+        at_e = torch.sqrt(torch.clamp(at_px**2 + at_py**2 + at_pz**2 + at_m**2, min=0.0))
+        top = torch.stack([top_e, top_px, top_py, top_pz], dim=1)
+        antitop = torch.stack([at_e, at_px, at_py, at_pz], dim=1)
+        ttbar = top + antitop
+        beta = ttbar[:, 1:4] / torch.clamp(ttbar[:, 0], min=eps).unsqueeze(1)
+        top_star = self._boost_p4(top, -beta, eps=eps)
+        antitop_star = self._boost_p4(antitop, -beta, eps=eps)
+        mttbar = torch.sqrt(torch.clamp(ttbar[:, 0] ** 2 - ttbar[:, 1] ** 2 - ttbar[:, 2] ** 2 - ttbar[:, 3] ** 2, min=eps * eps))
+        return {
+            "px_ttbar": ttbar[:, 1],
+            "py_ttbar": ttbar[:, 2],
+            "pz_ttbar": ttbar[:, 3],
+            "pt_ttbar": torch.sqrt(torch.clamp(ttbar[:, 1] ** 2 + ttbar[:, 2] ** 2, min=0.0)),
+            "E_ttbar": ttbar[:, 0],
+            "log_mttbar": torch.log(torch.clamp(mttbar, min=eps)),
+            "px_topstar": top_star[:, 1],
+            "py_topstar": top_star[:, 2],
+            "pz_topstar": top_star[:, 3],
+            "pt_topstar": torch.sqrt(torch.clamp(top_star[:, 1] ** 2 + top_star[:, 2] ** 2, min=0.0)),
+            "E_topstar": top_star[:, 0],
+            "E_antitopstar": antitop_star[:, 0],
+        }
+
+    @staticmethod
+    def _boost_p4(p4: torch.Tensor, beta: torch.Tensor, eps: float = 1.0e-9) -> torch.Tensor:
+        e = p4[:, 0]
+        p = p4[:, 1:4]
+        beta2 = torch.clamp((beta * beta).sum(dim=1), min=0.0, max=1.0 - eps)
+        gamma = 1.0 / torch.sqrt(torch.clamp(1.0 - beta2, min=eps))
+        bp = (beta * p).sum(dim=1)
+        factor = torch.where(beta2 > eps, (gamma - 1.0) * bp / torch.clamp(beta2, min=eps) + gamma * e, torch.zeros_like(e))
+        boosted_p = p + factor.unsqueeze(1) * beta
+        boosted_e = gamma * (e + bp)
+        return torch.stack([boosted_e, boosted_p[:, 0], boosted_p[:, 1], boosted_p[:, 2]], dim=1)
+
+    def _training_tensor_to_physical_flat(self, values: torch.Tensor) -> torch.Tensor:
+        physical = training_to_physical_batch(
+            values,
+            self.target_parameterisation,
+            eps=float(self.full_config.dataset.target.get("eps", 1.0e-6)),
+            fixed_top_mass=self.fixed_top_mass,
+        )
+        return physical.reshape(-1, 8)
+
+    def _mmd_group_loss(
+        self,
+        pred_training: torch.Tensor,
+        truth_training: torch.Tensor,
+        mmd_cfg,
+        stage: str,
+    ) -> torch.Tensor:
+        groups = list(mmd_cfg.get("groups", []) or [])
+        if not groups:
+            return multi_kernel_mmd(
+                pred_training.reshape(-1, self.target_dim),
+                truth_training.reshape(-1, self.target_dim),
+                bandwidths=[float(x) for x in mmd_cfg.get("bandwidths", [0.5, 1.0, 2.0, 4.0])],
+                max_samples=int(mmd_cfg.get("max_samples", 256)),
+                kernel=str(mmd_cfg.get("kernel", "rbf_multiscale")),
+            )
+        pred_features = self._physical_top_system_features(self._training_tensor_to_physical_flat(pred_training))
+        truth_features = self._physical_top_system_features(self._training_tensor_to_physical_flat(truth_training))
+        losses = []
+        for group in groups:
+            name = str(group.get("name", "group")).strip()
+            variables = list(group.get("variables", []) or [])
+            if not name or not variables:
+                raise ValueError("Each train.observable_losses.mmd_top_system.groups entry needs name and variables.")
+            missing = [var for var in variables if var not in pred_features]
+            if missing:
+                raise ValueError(f"Unsupported mmd_top_system variables for group {name}: {missing}")
+            pred_group = torch.stack([pred_features[var] for var in variables], dim=1)
+            truth_group = torch.stack([truth_features[var] for var in variables], dim=1)
+            if bool(mmd_cfg.get("use_scaled_features", False)):
+                combined = torch.cat([pred_group, truth_group], dim=0)
+                center = torch.median(combined, dim=0).values.detach()
+                q75 = torch.quantile(combined, 0.75, dim=0).detach()
+                q25 = torch.quantile(combined, 0.25, dim=0).detach()
+                scale = torch.clamp(q75 - q25, min=float(mmd_cfg.get("scale_eps", 1.0e-6))).detach()
+                pred_group = (pred_group - center) / scale
+                truth_group = (truth_group - center) / scale
+            loss = multi_kernel_mmd(
+                pred_group,
+                truth_group,
+                bandwidths=[float(x) for x in mmd_cfg.get("bandwidths", [0.5, 1.0, 2.0, 4.0])],
+                max_samples=int(mmd_cfg.get("max_samples", 256)),
+                kernel=str(mmd_cfg.get("kernel", "rbf_multiscale")),
+            )
+            self.log(f"{stage}_mmd_top_system_{name}", loss, prog_bar=False, on_step=False, on_epoch=True)
+            losses.append(loss)
+        return torch.stack(losses).mean() if losses else torch.tensor(0.0, device=pred_training.device, dtype=pred_training.dtype)
 
     def _truth_mttbar_from_batch(self, batch, targets_scaled: torch.Tensor | None = None) -> torch.Tensor:
         if "targets_physical" in batch:
@@ -884,6 +1010,174 @@ class TransformerModel(L.LightningModule):
             on_epoch=True,
         )
         return float(cfg.get("loss_weight", 0.01)) * weighted
+
+    def _observable_losses_enabled(self) -> bool:
+        cfg = self.observable_losses_cfg or {}
+        return any(
+            bool(cfg.get(name, {}).get("enabled", False))
+            for name in ("q50_log_mttbar", "mttbar_response", "crps_log_mttbar", "mmd_top_system")
+        )
+
+    @staticmethod
+    def _observable_bin_edges(cfg_section) -> list[float]:
+        edges = TransformerModel._parse_edges(cfg_section.get("bins", [250.0, 400.0, 600.0, 800.0, 1000.0, 1500.0]))
+        if len(edges) < 2:
+            raise ValueError("observable loss bins must contain at least two lower/upper edges.")
+        if not math.isinf(edges[-1]):
+            edges = list(edges) + [float("inf")]
+        return edges
+
+    def _bin_balanced_mean(
+        self,
+        per_event: torch.Tensor,
+        truth_mttbar: torch.Tensor,
+        cfg_section,
+    ) -> torch.Tensor:
+        min_bin_count = int(cfg_section.get("min_bin_count", 1))
+        valid = torch.isfinite(per_event) & torch.isfinite(truth_mttbar) & (truth_mttbar > 0)
+        losses = []
+        for low, high in zip(self._observable_bin_edges(cfg_section)[:-1], self._observable_bin_edges(cfg_section)[1:]):
+            if math.isinf(high):
+                in_bin = valid & (truth_mttbar >= low)
+            else:
+                in_bin = valid & (truth_mttbar >= low) & (truth_mttbar < high)
+            if int(in_bin.sum().detach().cpu()) >= min_bin_count:
+                losses.append(per_event[in_bin].mean())
+        if not losses:
+            return torch.tensor(0.0, device=per_event.device, dtype=per_event.dtype)
+        return torch.stack(losses).mean()
+
+    def _observable_mttbar_losses(
+        self,
+        context: torch.Tensor,
+        truth_mttbar: torch.Tensor,
+        targets_scaled: torch.Tensor,
+        stage: str,
+    ) -> torch.Tensor:
+        cfg = self.observable_losses_cfg or {}
+        if not self._observable_losses_enabled():
+            return torch.tensor(0.0, device=context.device)
+        if self.flow is None:
+            raise RuntimeError("Observable mttbar losses require model.output_mode=flow.")
+
+        sample_counts = []
+        for name in ("q50_log_mttbar", "crps_log_mttbar", "mmd_top_system"):
+            section = cfg.get(name, {}) or {}
+            if bool(section.get("enabled", False)):
+                sample_counts.append(int(section.get("num_samples", 8)))
+        if bool((cfg.get("mttbar_response", {}) or {}).get("enabled", False)):
+            sample_counts.append(int((cfg.get("q50_log_mttbar", {}) or {}).get("num_samples", 8)))
+        num_samples = max(sample_counts) if sample_counts else 0
+        if num_samples <= 0:
+            raise ValueError("Enabled observable losses require a positive num_samples value.")
+
+        samples = self.flow.sample(
+            num_samples,
+            context,
+            sample_chunk_size=int(self.full_config.model.flow.get("sample_chunk_size", 8192)),
+            latent_clip=self.full_config.model.flow.get("latent_clip", 5.0),
+        )
+        samples_mtt = self._mttbar_from_training(self._unscale_target_tensor(samples))
+        if not torch.isfinite(samples_mtt).all():
+            raise ValueError("Observable loss flow samples produced non-finite mttbar values.")
+        truth = truth_mttbar.to(samples_mtt.device, samples_mtt.dtype)
+        eps = float(self.full_config.dataset.target.get("eps", 1.0e-6))
+        q50 = torch.median(samples_mtt, dim=1).values
+        total = torch.tensor(0.0, device=samples_mtt.device, dtype=samples_mtt.dtype)
+
+        q50_cfg = cfg.get("q50_log_mttbar", {}) or {}
+        if bool(q50_cfg.get("enabled", False)):
+            if bool(q50_cfg.get("use_log", True)):
+                pred_value = torch.log(torch.clamp(q50, min=eps))
+                truth_value = torch.log(torch.clamp(truth, min=eps))
+            else:
+                pred_value = q50
+                truth_value = truth
+            per_event = F.smooth_l1_loss(
+                pred_value,
+                truth_value,
+                reduction="none",
+                beta=float(q50_cfg.get("beta", 0.05)),
+            )
+            base = self._bin_balanced_mean(per_event, truth, q50_cfg)
+            weighted = float(q50_cfg.get("weight", 0.0)) * base
+            self.log(f"{stage}_q50_log_mttbar_loss", base, prog_bar=False, on_step=False, on_epoch=True)
+            self.log(f"{stage}_q50_log_mttbar_loss_weighted", weighted, prog_bar=False, on_step=False, on_epoch=True)
+            total = total + weighted
+
+        response_cfg = cfg.get("mttbar_response", {}) or {}
+        if bool(response_cfg.get("enabled", False)):
+            if bool(response_cfg.get("use_log_response", True)):
+                response = torch.log(torch.clamp(q50, min=eps) / torch.clamp(truth, min=eps))
+            else:
+                response = q50 / torch.clamp(truth, min=eps) - 1.0
+            min_bin_count = int(response_cfg.get("min_bin_count", 1))
+            valid = torch.isfinite(response) & torch.isfinite(truth) & (truth > 0)
+            penalties = []
+            for low, high in zip(self._observable_bin_edges(response_cfg)[:-1], self._observable_bin_edges(response_cfg)[1:]):
+                if math.isinf(high):
+                    in_bin = valid & (truth >= low)
+                else:
+                    in_bin = valid & (truth >= low) & (truth < high)
+                if int(in_bin.sum().detach().cpu()) >= min_bin_count:
+                    penalties.append(response[in_bin].mean().pow(2))
+            base = torch.stack(penalties).mean() if penalties else torch.tensor(0.0, device=samples_mtt.device, dtype=samples_mtt.dtype)
+            weighted = float(response_cfg.get("weight", 0.0)) * base
+            self.log(f"{stage}_mttbar_response_loss", base, prog_bar=False, on_step=False, on_epoch=True)
+            self.log(f"{stage}_mttbar_response_loss_weighted", weighted, prog_bar=False, on_step=False, on_epoch=True)
+            total = total + weighted
+
+        crps_cfg = cfg.get("crps_log_mttbar", {}) or {}
+        if bool(crps_cfg.get("enabled", False)):
+            if bool(crps_cfg.get("use_log", True)):
+                x = torch.log(torch.clamp(samples_mtt, min=eps))
+                y = torch.log(torch.clamp(truth, min=eps))
+            else:
+                x = samples_mtt
+                y = truth
+            sharpness = (x - y[:, None]).abs().mean(dim=1)
+            pairwise = (x[:, :, None] - x[:, None, :]).abs().mean(dim=(1, 2))
+            per_event = sharpness - 0.5 * pairwise
+            base = self._bin_balanced_mean(per_event, truth, crps_cfg)
+            weighted = float(crps_cfg.get("weight", 0.0)) * base
+            self.log(f"{stage}_crps_log_mttbar_loss", base, prog_bar=False, on_step=False, on_epoch=True)
+            self.log(f"{stage}_crps_log_mttbar_loss_weighted", weighted, prog_bar=False, on_step=False, on_epoch=True)
+            total = total + weighted
+
+        mmd_cfg = cfg.get("mmd_top_system", {}) or {}
+        if bool(mmd_cfg.get("enabled", False)):
+            sample_limit = int(mmd_cfg.get("max_samples", 256))
+            if sample_limit <= 0:
+                raise ValueError("train.observable_losses.mmd_top_system.max_samples must be positive.")
+            source = str(mmd_cfg.get("source", "sample")).lower()
+            samples_training = self._unscale_target_tensor(samples)
+            if source in {"sample", "samples"}:
+                pred_training = samples_training.reshape(-1, self.target_dim)
+                truth_training = self._unscale_target_tensor(targets_scaled.to(samples.device, samples.dtype))
+            elif source == "component_central":
+                pred_training = self._unscale_target_tensor(self._central_from_samples(samples, context=context))
+                truth_training = self._unscale_target_tensor(targets_scaled.to(samples.device, samples.dtype))
+            elif source == "q50":
+                pred_training = torch.median(samples_training, dim=1).values
+                truth_training = self._unscale_target_tensor(targets_scaled.to(samples.device, samples.dtype))
+            elif source == "one_sample":
+                pred_training = samples_training[:, 0, :]
+                truth_training = self._unscale_target_tensor(targets_scaled.to(samples.device, samples.dtype))
+            else:
+                raise ValueError(
+                    "train.observable_losses.mmd_top_system.source must be one of: component_central, q50, one_sample, sample."
+                )
+            target_features = self._unscale_target_tensor(targets_scaled.to(samples.device, samples.dtype))
+            if source in {"sample", "samples"}:
+                base = self._mmd_group_loss(pred_training, target_features, mmd_cfg, stage)
+            else:
+                base = self._mmd_group_loss(pred_training, truth_training, mmd_cfg, stage)
+            weighted = float(mmd_cfg.get("weight", 0.0)) * base
+            self.log(f"{stage}_mmd_top_system_loss", base, prog_bar=False, on_step=False, on_epoch=True)
+            self.log(f"{stage}_mmd_top_system_loss_weighted", weighted, prog_bar=False, on_step=False, on_epoch=True)
+            total = total + weighted
+
+        return total
 
     def _nll_weights(self, batch, targets_scaled: torch.Tensor, stage: str) -> torch.Tensor | None:
         cfg = self.full_config.train.get("nll_weighting", {})
@@ -1029,6 +1323,13 @@ class TransformerModel(L.LightningModule):
             tail_loss = self._tail_conditioning_loss(tail_outputs, truth_mttbar, stage)
             loss = loss + tail_loss
             self.log(f"{stage}_tail_conditioning_loss", tail_loss, prog_bar=False, on_step=False, on_epoch=True)
+
+        if self._observable_losses_enabled():
+            if truth_mttbar is None:
+                truth_mttbar = self._truth_mttbar_from_batch(batch, targets_scaled=targets).to(context.device)
+            observable_loss = self._observable_mttbar_losses(context, truth_mttbar, targets, stage)
+            loss = loss + observable_loss
+            self.log(f"{stage}_observable_mttbar_loss", observable_loss, prog_bar=False, on_step=False, on_epoch=True)
 
         sample_loss = self._training_mttbar_sample_loss(
             context,

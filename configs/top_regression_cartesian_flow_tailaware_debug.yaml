@@ -7,11 +7,11 @@ general:
 
 logging:
   train:
-    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/training_logs
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_debug/training_logs
     experiment_name: top_regression_tailaware_debug
 
 outputs:
-  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/run
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_debug/run
 
 dataset:
   limit_events: 1024
@@ -46,7 +46,7 @@ model:
       num_samples: 2
 
 predict:
-  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_debug/training_logs
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_debug/training_logs
   flow_sample_count: 8
 
 plotting:

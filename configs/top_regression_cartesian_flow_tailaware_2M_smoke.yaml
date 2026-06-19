@@ -4,11 +4,11 @@ defaults:
 
 logging:
   train:
-    output_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
     experiment_name: top_regression_tailaware_2M_smoke
 
 outputs:
-  run_dir: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/run
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_2M_smoke/run
 
 dataset:
   limit_events: 2000000
@@ -19,7 +19,7 @@ train:
   n_epochs: 30
 
 predict:
-  checkpoint_path: /home/leet/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_tailaware_2M_smoke/training_logs
 
 plotting:
   make_png: false

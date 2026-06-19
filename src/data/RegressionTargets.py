@@ -7,6 +7,12 @@ import math
 import numpy as np
 
 from src.data.top_regression_truth import ttbar_system_from_physical_np, ttbar_system_to_physical_np
+from src.physics.ttbar_system_basis import (
+    physical_to_ttbar_system_cms_zmf_np,
+    physical_to_ttbar_system_logdelta_s2_np,
+    ttbar_system_cms_zmf_to_physical_np,
+    ttbar_system_logdelta_s2_to_physical_np,
+)
 
 TARGET_COMPONENTS_TTBAR2L_TOP_ANTITOP: List[str] = [
     "top_log_pt",
@@ -52,6 +58,28 @@ TARGET_COMPONENTS_TTBAR_SYSTEM: List[str] = [
     "phi_star_cos",
 ]
 
+TARGET_COMPONENTS_TTBAR_SYSTEM_LOGDELTA_S2: List[str] = [
+    "log_delta_mttbar",
+    "y_ttbar",
+    "px_ttbar",
+    "py_ttbar",
+    "log_mtop",
+    "log_mantitop",
+    "topstar_u",
+    "topstar_v",
+]
+
+TARGET_COMPONENTS_TTBAR_SYSTEM_CMS_ZMF: List[str] = [
+    "px_ttbar",
+    "py_ttbar",
+    "pz_ttbar",
+    "px_topstar",
+    "py_topstar",
+    "pz_topstar",
+    "E_topstar",
+    "E_antitopstar",
+]
+
 PHYSICAL_COMPONENTS_TTBAR2L_TOP_ANTITOP: List[str] = [
     "top_pt",
     "top_eta",
@@ -73,6 +101,8 @@ SUPPORTED_TARGET_PARAMETERISATIONS = {
     "logpt_eta_sincos_logm": TARGET_COMPONENTS_TTBAR2L_TOP_ANTITOP,
     "cartesian_logm": TARGET_COMPONENTS_TTBAR2L_TOP_ANTITOP_CARTESIAN_LOGM,
     "ttbar_system": TARGET_COMPONENTS_TTBAR_SYSTEM,
+    "ttbar_system_logdelta_s2": TARGET_COMPONENTS_TTBAR_SYSTEM_LOGDELTA_S2,
+    "ttbar_system_cms_zmf": TARGET_COMPONENTS_TTBAR_SYSTEM_CMS_ZMF,
 }
 
 
@@ -121,6 +151,9 @@ def validate_target_config(target_cfg: dict) -> None:
     components = target_components_from_config(target_cfg)
     if fixed_top_mass_enabled(target_cfg) and parameterisation not in {"cartesian_logm", "ttbar_system"}:
         raise ValueError("dataset.target.fixed_top_mass is currently supported only for cartesian_logm and ttbar_system.")
+    scaler = str(target_cfg.get("scaler", "standard")).strip().lower()
+    if scaler not in {"standard", "robust_iqr"}:
+        raise ValueError("dataset.target.scaler must be one of: standard, robust_iqr.")
     output_dim = target_cfg.get("output_dim", len(components))
     if int(output_dim) != len(components):
         raise ValueError(
@@ -376,6 +409,10 @@ def physical_to_training(values, parameterisation, eps: float = 1e-6, fixed_top_
         return physical_pt_eta_phi_m_to_cartesian_logm(values, eps=eps)
     if key == "ttbar_system":
         return ttbar_system_from_physical_np(np.asarray(values, dtype=np.float32).reshape(1, 8), eps=eps)[0]
+    if key == "ttbar_system_logdelta_s2":
+        return physical_to_ttbar_system_logdelta_s2_np(np.asarray(values, dtype=np.float32).reshape(1, 8), eps=eps)[0]
+    if key == "ttbar_system_cms_zmf":
+        return physical_to_ttbar_system_cms_zmf_np(np.asarray(values, dtype=np.float32).reshape(1, 8), eps=eps)[0]
     target_components_for_parameterisation(key)
     raise AssertionError("unreachable")
 
@@ -390,6 +427,10 @@ def physical_array_to_training(values, parameterisation, eps: float = 1e-6, fixe
         return physical_pt_eta_phi_m_array_to_cartesian_logm(values, eps=eps)
     if key == "ttbar_system":
         return ttbar_system_from_physical_np(values, eps=eps)
+    if key == "ttbar_system_logdelta_s2":
+        return physical_to_ttbar_system_logdelta_s2_np(values, eps=eps)
+    if key == "ttbar_system_cms_zmf":
+        return physical_to_ttbar_system_cms_zmf_np(values, eps=eps)
     target_components_for_parameterisation(key)
     raise AssertionError("unreachable")
 
@@ -405,6 +446,10 @@ def training_to_physical(values, parameterisation, eps: float = 1e-6, fixed_top_
         return cartesian_logm_to_physical(values, eps=eps)
     if key == "ttbar_system":
         return ttbar_system_to_physical_np(np.asarray(values, dtype=np.float32).reshape(1, 8), fixed_top_mass=float(fixed_top_mass or 172.5), eps=eps)[0]
+    if key == "ttbar_system_logdelta_s2":
+        return ttbar_system_logdelta_s2_to_physical_np(np.asarray(values, dtype=np.float32).reshape(1, 8), eps=eps)[0]
+    if key == "ttbar_system_cms_zmf":
+        return ttbar_system_cms_zmf_to_physical_np(np.asarray(values, dtype=np.float32).reshape(1, 8), eps=eps)[0]
     target_components_for_parameterisation(key)
     raise AssertionError("unreachable")
 
@@ -420,6 +465,10 @@ def training_array_to_physical(values, parameterisation, eps: float = 1e-6, fixe
         return cartesian_logm_array_to_physical(values, eps=eps)
     if key == "ttbar_system":
         return ttbar_system_to_physical_np(values, fixed_top_mass=float(fixed_top_mass or 172.5), eps=eps)
+    if key == "ttbar_system_logdelta_s2":
+        return ttbar_system_logdelta_s2_to_physical_np(values, eps=eps)
+    if key == "ttbar_system_cms_zmf":
+        return ttbar_system_cms_zmf_to_physical_np(values, eps=eps)
     target_components_for_parameterisation(key)
     raise AssertionError("unreachable")
 

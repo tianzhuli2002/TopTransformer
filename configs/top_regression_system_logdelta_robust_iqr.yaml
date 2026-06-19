@@ -1,0 +1,20 @@
+defaults:
+  - top_regression_system_logdelta_tailaware_full
+  - _self_
+
+logging:
+  train:
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_robust_iqr/training_logs
+    experiment_name: top_regression_system_logdelta_robust_iqr
+
+outputs:
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_robust_iqr/run
+
+dataset:
+  cache:
+    cache_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/.transformer_cache/top_regression_system_logdelta_robust_iqr
+  target:
+    scaler: robust_iqr
+
+predict:
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_robust_iqr/training_logs

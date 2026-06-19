@@ -1,0 +1,62 @@
+defaults:
+  - top_regression_system_logdelta_tailaware_full
+  - _self_
+
+general:
+  device: cpu
+
+logging:
+  train:
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_small_debug/training_logs
+    experiment_name: top_regression_system_logdelta_small_debug
+    step_time_log_interval: 5
+
+outputs:
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_small_debug/run
+
+dataset:
+  limit_events: 4096
+  cache:
+    cache_dir: /tmp/toptransformer_system_logdelta_small_debug_cache
+    chunk_size: 1024
+  train_batch_size: 64
+  val_batch_size: 128
+  test_batch_size: 128
+  train_num_workers: 0
+  val_num_workers: 0
+  test_num_workers: 0
+  predict_num_workers: 0
+
+train:
+  n_epochs: 1
+  early_stopping_patience: 2
+  observable_losses:
+    q50_log_mttbar:
+      num_samples: 2
+    crps_log_mttbar:
+      num_samples: 2
+
+model:
+  d_model: 64
+  nhead: 4
+  num_layers: 2
+  dim_feedforward: 128
+  regressor_hidden_dim: 64
+  flow:
+    num_layers: 4
+    hidden_dim: 64
+    context_dim: 64
+    context_hidden_dim: 128
+    sample_count: 8
+    eval_sample_count: 4
+    predict_sample_count: 8
+
+trainer:
+  accelerator: cpu
+  devices: 1
+  log_every_n_steps: 5
+  check_val_every_n_epoch: 1
+
+predict:
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_small_debug/training_logs
+  flow_sample_count: 8

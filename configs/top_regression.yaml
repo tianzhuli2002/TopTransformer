@@ -14,6 +14,7 @@ logging:
   train:
     output_dir: training_logs
     experiment_name: Transformer_TopFlow_CartesianLogM
+    step_time_log_interval: 20
 
 model:
   name: transformer_top_regressor
@@ -152,6 +153,7 @@ dataset:
     output_dim: 8
     eps: 1.0e-6
     scale: true
+    scaler: standard
 
     fixed_top_mass:
       enabled: false
@@ -223,6 +225,18 @@ train:
     max_weight: 3.0
     normalize_mean: true
     apply_to_val: false
+
+  observable_losses:
+    mmd_top_system:
+      enabled: false
+      weight: 0.0
+      source: sample
+      num_samples: 8
+      max_samples: 256
+      kernel: rbf_multiscale
+      bandwidths: [0.5, 1.0, 2.0, 4.0]
+      use_scaled_features: false
+      groups: []
 
   tail_sampler:
     enabled: false

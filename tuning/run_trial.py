@@ -14,9 +14,10 @@ from tuning.study_utils import safe_trial_attr, build_fixed_overrides, write_com
 def build_trial_commands(cfg: dict[str, Any], args: Any, trial_dir: Path, trial_number: int, params: dict[str, Any]) -> tuple[list[list[str]], list[str]]:
     entrypoint = cfg.get("base", {}).get("entrypoint", "TopRegression.py")
     config_name = cfg.get("base", {}).get("config_name", "top_regression")
+    python_executable = getattr(args, "python_executable", None) or "python"
     fixed = build_fixed_overrides(cfg, args, trial_dir, trial_number)
     train_overrides = {**fixed, **params, "general.mode": "train"}
-    train_command = ["python", "-u", entrypoint, "--config-name", config_name]
+    train_command = [python_executable, "-u", entrypoint, "--config-name", config_name]
     train_command.extend(overrides_from_mapping(train_overrides))
     commands = [train_command]
 
@@ -34,13 +35,13 @@ def build_trial_commands(cfg: dict[str, Any], args: Any, trial_dir: Path, trial_
             predict_limit = min(int(args.limit_events), int(predict_limit)) if predict_limit is not None else int(args.limit_events)
         if predict_limit is not None:
             predict_overrides["dataset.limit_events"] = predict_limit
-        predict_command = ["python", "-u", entrypoint, "--config-name", config_name]
+        predict_command = [python_executable, "-u", entrypoint, "--config-name", config_name]
         predict_command.extend(overrides_from_mapping(predict_overrides))
         commands.append(predict_command)
 
     if not args.no_plot and bool(cfg.get("trial", {}).get("run_plot", True)):
         plot_overrides = {**fixed, **params, "general.mode": "plot"}
-        plot_command = ["python", "-u", entrypoint, "--config-name", config_name]
+        plot_command = [python_executable, "-u", entrypoint, "--config-name", config_name]
         plot_command.extend(overrides_from_mapping(plot_overrides))
         commands.append(plot_command)
 

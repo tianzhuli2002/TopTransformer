@@ -1,0 +1,22 @@
+defaults:
+  - top_regression_system_logdelta_tailaware_full
+  - _self_
+
+logging:
+  train:
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_cms_zmf_debug/training_logs
+    experiment_name: top_regression_cms_zmf_debug
+
+outputs:
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_cms_zmf_debug/run
+
+dataset:
+  cache:
+    cache_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformerH5s/.transformer_cache/top_regression_cms_zmf_debug
+  target:
+    training_parameterisation: ttbar_system_cms_zmf
+    output_dim: 8
+    scaler: standard
+
+predict:
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_cms_zmf_debug/training_logs

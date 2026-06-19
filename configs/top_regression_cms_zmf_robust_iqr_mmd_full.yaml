@@ -1,0 +1,69 @@
+# configs/top_regression_cms_zmf_robust_iqr_mmd_full.yaml
+#
+# Full production-style run combining:
+#   - CMS-style ttbar ZMF target basis
+#   - robust median/IQR target scaling
+#   - conservative CMS-style MMD observable loss
+#
+# This intentionally inherits from the existing full system-logdelta setup so
+# model size, dataset size, trainer settings, flow settings, and prediction
+# defaults stay close to the current best-known full training configuration.
+
+defaults:
+  - top_regression_system_logdelta_tailaware_full
+  - _self_
+
+general:
+  run_name: top_regression_cms_zmf_robust_iqr_mmd_full
+
+dataset:
+  target:
+    training_parameterisation: ttbar_system_cms_zmf
+    scaler: robust_iqr
+
+train:
+  observable_losses:
+    mmd_top_system:
+      enabled: true
+
+      # Conservative for first full combined run.
+      # Increase only after confirming stable training and sensible response plots.
+      weight: 0.05
+
+      # Use central component prediction first. q50/one_sample can be tested later.
+      source: component_central
+
+      # Bounded O(N^2) cost.
+      max_events: 1024
+      max_samples: 1024
+
+      kernel: rq_multiscale
+      bandwidths: [0.1, 0.2, 0.5, 0.9, 1.4, 2.0]
+
+      # Use robust batch-level scaling inside each MMD group so raw GeV variables
+      # do not dominate the loss.
+      use_scaled_features: true
+
+      groups:
+        - name: ttbar_px_py
+          variables: [px_ttbar, py_ttbar]
+
+        - name: topstar_px_py
+          variables: [px_topstar, py_topstar]
+
+        - name: ttbar_pz_topstar_pz
+          variables: [pz_ttbar, pz_topstar]
+
+        - name: topstar_energies
+          variables: [E_topstar, E_antitopstar]
+
+        - name: log_mttbar_ptttbar
+          variables: [log_mttbar, pt_ttbar]
+
+trainer:
+  check_val_every_n_epoch: 2
+  log_every_n_steps: 200
+
+logging:
+  train:
+    step_time_log_interval: 200

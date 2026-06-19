@@ -20,6 +20,7 @@ from tuning.condor_backend import condor_job_running, submit_condor, write_condo
 from tuning.metric_reader import read_trial_metrics
 from tuning.objective import compute_objective
 from tuning.search_space import suggest_params
+from tuning.slurm_backend import slurm_job_running, submit_slurm, write_slurm_files
 from tuning.study_utils import safe_trial_attr, export_best, load_yaml, str_to_bool, write_trials_summary, write_yaml
 from tuning.run_trial import run_local_trial
 
@@ -29,7 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--study-config", required=True, type=Path)
     parser.add_argument("--study-name", required=True)
     parser.add_argument("--storage", default=None)
-    parser.add_argument("--mode", choices=["local", "condor"], default="local")
+    parser.add_argument("--mode", choices=["local", "condor", "slurm"], default="local")
     parser.add_argument("--n-trials", type=int, default=1)
     parser.add_argument("--max-parallel", type=int, default=1)
     parser.add_argument("--limit-events", type=_none_or_int, default=None)
@@ -91,8 +92,10 @@ def main() -> None:
 
     if args.mode == "local":
         study.optimize(lambda trial: _objective_local(trial, cfg, args, study_dir), n_trials=args.n_trials)
-    else:
+    elif args.mode == "condor":
         _run_condor_study(study, cfg, args, study_dir)
+    else:
+        _run_slurm_study(study, cfg, args, study_dir)
 
     export_best(study, cfg, args, study_dir)
     write_trials_summary(study, study_dir)
@@ -145,6 +148,49 @@ def _run_condor_study(study, cfg: dict[str, Any], args: argparse.Namespace, stud
             time.sleep(poll_interval)
 
 
+def _run_slurm_study(study, cfg: dict[str, Any], args: argparse.Namespace, study_dir: Path) -> None:
+    if args.dry_run:
+        for _ in range(args.n_trials):
+            trial = study.ask()
+            try:
+                params = _params_for_trial(trial, cfg, args)
+            except ValueError:
+                study.tell(trial, state=optuna.trial.TrialState.PRUNED)
+                continue
+            trial_dir = study_dir / "trials" / f"trial_{trial.number:03d}"
+            write_slurm_files(cfg, args, trial_dir, trial.number, params)
+            value = float(trial.number)
+            metrics = {"dry_run_objective": value}
+            (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "dry_run": True}, indent=2, sort_keys=True) + "\n")
+            payload = {"objective": value, "dry_run": True, "trial_params": params, "raw_metrics": metrics}
+            (trial_dir / "objective.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            trial.set_user_attr("trial_dir", safe_trial_attr(trial_dir))
+            trial.set_user_attr("dry_run", True)
+            study.tell(trial, value)
+        return
+
+    poll_interval = int((cfg.get("slurm", {}) or {}).get("poll_interval_seconds", 60))
+    max_parallel = max(int(args.max_parallel), 1)
+    launched = 0
+    active: list[dict[str, Any]] = []
+    while launched < args.n_trials or active:
+        while launched < args.n_trials and len(active) < max_parallel:
+            launched += 1
+            record = _submit_one_slurm_trial(study, cfg, args, study_dir)
+            if record is not None:
+                active.append(record)
+
+        still_active: list[dict[str, Any]] = []
+        for record in active:
+            if slurm_job_running(record["job_id"]):
+                still_active.append(record)
+                continue
+            _finish_slurm_trial(study, cfg, record)
+        active = still_active
+        if active:
+            time.sleep(poll_interval)
+
+
 def _submit_one_condor_trial(study, cfg: dict[str, Any], args: argparse.Namespace, study_dir: Path) -> dict[str, Any] | None:
     trial = study.ask()
     try:
@@ -156,6 +202,24 @@ def _submit_one_condor_trial(study, cfg: dict[str, Any], args: argparse.Namespac
     _, submit_file = write_condor_files(cfg, args, trial_dir, trial.number, params)
     try:
         job_id = submit_condor(submit_file, trial_dir, retries=args.submit_retries, retry_sleep_seconds=args.submit_retry_sleep)
+    except Exception as exc:
+        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
+        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+        return None
+    return {"trial": trial, "trial_dir": trial_dir, "params": params, "job_id": job_id}
+
+
+def _submit_one_slurm_trial(study, cfg: dict[str, Any], args: argparse.Namespace, study_dir: Path) -> dict[str, Any] | None:
+    trial = study.ask()
+    try:
+        params = _params_for_trial(trial, cfg, args)
+    except ValueError:
+        study.tell(trial, state=optuna.trial.TrialState.PRUNED)
+        return None
+    trial_dir = study_dir / "trials" / f"trial_{trial.number:03d}"
+    _, submit_file = write_slurm_files(cfg, args, trial_dir, trial.number, params)
+    try:
+        job_id = submit_slurm(submit_file, trial_dir, retries=args.submit_retries, retry_sleep_seconds=args.submit_retry_sleep)
     except Exception as exc:
         trial.set_user_attr("failure_reason", safe_trial_attr(exc))
         study.tell(trial, state=optuna.trial.TrialState.FAIL)
@@ -201,6 +265,24 @@ def _finish_condor_trial(study, cfg: dict[str, Any], record: dict[str, Any]) -> 
         exit_code = int(exit_path.read_text().strip()) if exit_path.exists() else 1
         if exit_code != 0:
             raise RuntimeError(f"Condor trial exited with {exit_code}")
+        metrics, diagnostics = read_trial_metrics(trial_dir)
+        (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "diagnostics": diagnostics}, indent=2, sort_keys=True) + "\n")
+        objective_payload = compute_objective(metrics, cfg.get("objective", {}), params=params, output_path=trial_dir / "objective.json")
+        study.tell(trial, float(objective_payload["objective"]))
+    except Exception as exc:
+        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
+        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+
+
+def _finish_slurm_trial(study, cfg: dict[str, Any], record: dict[str, Any]) -> None:
+    trial = record["trial"]
+    trial_dir = record["trial_dir"]
+    params = record["params"]
+    try:
+        exit_path = trial_dir / "trial_exit_code.txt"
+        exit_code = int(exit_path.read_text().strip()) if exit_path.exists() and exit_path.read_text().strip() else 1
+        if exit_code != 0:
+            raise RuntimeError(f"Slurm trial exited with {exit_code}")
         metrics, diagnostics = read_trial_metrics(trial_dir)
         (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "diagnostics": diagnostics}, indent=2, sort_keys=True) + "\n")
         objective_payload = compute_objective(metrics, cfg.get("objective", {}), params=params, output_path=trial_dir / "objective.json")

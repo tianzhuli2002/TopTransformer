@@ -1,0 +1,30 @@
+defaults:
+  - top_regression_system_logdelta_small_debug
+  - _self_
+
+logging:
+  train:
+    output_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_mmd_debug/training_logs
+    experiment_name: top_regression_system_logdelta_mmd_debug
+
+outputs:
+  run_dir: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_mmd_debug/run
+
+dataset:
+  cache:
+    cache_dir: /tmp/toptransformer_system_logdelta_mmd_debug_cache
+
+train:
+  observable_losses:
+    mmd_top_system:
+      enabled: true
+      weight: 0.01
+      num_samples: 4
+      max_samples: 256
+      bandwidths: [0.5, 1.0, 2.0, 4.0]
+      
+target:
+    scaler: robust_iqr
+
+predict:
+  checkpoint_path: /mnt/iusers01/fatpou01/phy01/w00238tl/scratch/TopTransformer/runs/top_regression_system_logdelta_mmd_debug/training_logs
