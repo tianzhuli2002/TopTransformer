@@ -11,6 +11,8 @@ import yaml
 
 from tuning.search_space import hydra_value, overrides_from_mapping
 
+DEFAULT_PYTHON = "/home/leet/miniforge3/envs/TopTransformer/bin/python"
+
 
 def load_yaml(path: Path) -> dict[str, Any]:
     with path.open() as handle:
@@ -90,13 +92,21 @@ def build_fixed_overrides(cfg: dict[str, Any], args: Any, trial_dir: Path, trial
 
 
 def write_command_script(path: Path, commands: list[list[str]]) -> None:
-    lines = ["#!/usr/bin/env bash", "set -eo pipefail", "export HYDRA_FULL_ERROR=1", "export PYTHONUNBUFFERED=1", ""]
+    lines = [
+        "#!/usr/bin/env bash",
+        "set -eo pipefail",
+        "unset PYTHONPATH",
+        "unset PYTHONHOME",
+        "export PYTHONNOUSERSITE=1",
+        "export HYDRA_FULL_ERROR=1",
+        "export PYTHONUNBUFFERED=1",
+        "",
+    ]
     for command in commands:
         quoted = " ".join(_shell_quote(part) for part in command)
         lines.append(quoted)
     path.write_text("\n".join(lines) + "\n")
     make_executable(path)
-
 
 def _shell_quote(value: Any) -> str:
     text = str(value)
@@ -119,7 +129,7 @@ def export_best(study, cfg: dict[str, Any], args: Any, study_dir: Path) -> None:
     tuned = dict(best.params)
     overrides = {**fixed, **tuned}
     write_yaml(study_dir / "best_overrides.yaml", overrides)
-    command = ["python", "-u", cfg.get("base", {}).get("entrypoint", "TopRegression.py"), "--config-name", cfg.get("base", {}).get("config_name", "top_regression")]
+    command = [getattr(args, "python_executable", None) or DEFAULT_PYTHON, "-u", cfg.get("base", {}).get("entrypoint", "TopRegression.py"), "--config-name", cfg.get("base", {}).get("config_name", "top_regression")]
     command.extend(overrides_from_mapping(overrides))
     write_command_script(study_dir / "best_command.sh", [command])
     summary = {
@@ -146,15 +156,13 @@ def write_trials_summary(study, study_dir: Path) -> None:
         writer.writeheader()
         writer.writerows(rows)
 
-def safe_trial_attr(value, max_len: int = 500):
-    """Return an Optuna-RDB-safe trial attribute value.
-
-    Keep large payloads in JSON/YAML/log files and store only short paths or
-    compact summaries in Optuna's RDB storage.
-    """
+def safe_trial_attr(value, max_len: int = 180):
+    """Return a short Optuna/RDB-safe trial attribute value."""
     if isinstance(value, (int, float, bool)) or value is None:
         return value
-    text = str(value)
+    text = str(value).replace(chr(0), "")
+    text = "".join(ch if ch.isprintable() else " " for ch in text)
+    text = " ".join(text.split())
     if len(text) > max_len:
-        return text[:max_len] + f"... <truncated {len(text)} chars>"
+        return text[:max_len] + "... <truncated; see trial files>"
     return text

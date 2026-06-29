@@ -10,11 +10,13 @@ from tuning.objective import compute_objective
 from tuning.search_space import overrides_from_mapping
 from tuning.study_utils import safe_trial_attr, build_fixed_overrides, write_command_script, write_yaml
 
+DEFAULT_PYTHON = "/home/leet/miniforge3/envs/TopTransformer/bin/python"
+
 
 def build_trial_commands(cfg: dict[str, Any], args: Any, trial_dir: Path, trial_number: int, params: dict[str, Any]) -> tuple[list[list[str]], list[str]]:
     entrypoint = cfg.get("base", {}).get("entrypoint", "TopRegression.py")
     config_name = cfg.get("base", {}).get("config_name", "top_regression")
-    python_executable = getattr(args, "python_executable", None) or "python"
+    python_executable = getattr(args, "python_executable", None) or DEFAULT_PYTHON
     fixed = build_fixed_overrides(cfg, args, trial_dir, trial_number)
     train_overrides = {**fixed, **params, "general.mode": "train"}
     train_command = [python_executable, "-u", entrypoint, "--config-name", config_name]

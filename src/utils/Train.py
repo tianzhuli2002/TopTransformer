@@ -188,6 +188,19 @@ def _trainer_kwargs(cfg, fallback_accelerator):
         check_val_every_n_epoch = trainer_cfg.get("check_val_every_n_epoch", None)
         if check_val_every_n_epoch is not None:
             kwargs["check_val_every_n_epoch"] = int(check_val_every_n_epoch)
+        passthrough_keys = {
+            "limit_train_batches": None,
+            "limit_val_batches": None,
+            "num_sanity_val_steps": int,
+            "accumulate_grad_batches": int,
+            "deterministic": bool,
+            "benchmark": bool,
+        }
+        for key, caster in passthrough_keys.items():
+            value = trainer_cfg.get(key, None)
+            if value is None:
+                continue
+            kwargs[key] = caster(value) if caster is not None else value
 
     train_cfg = cfg.get("train", {})
     gradient_clip_val = None

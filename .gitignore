@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+*.bak*
 
 # Environments
 .env
@@ -30,11 +31,13 @@ slurm_outputs/
 tuning_studies/
 checkpoints/
 .transformer_cache/
+archive/generated/
 
 # Model/data artefacts
 *.ckpt
 *.pt
 *.pth
+*.sqlite3
 *.onnx
 *.pkl
 *.pickle
@@ -64,6 +67,7 @@ sub_scripts/out/
 sub_scripts/err/
 *.out
 *.err
+*_jobs_to_remove.txt
 
 # Python package build metadata
 *.egg-info/

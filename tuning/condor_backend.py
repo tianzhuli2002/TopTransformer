@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import re
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -21,12 +21,15 @@ def write_condor_files(cfg: dict[str, Any], args: Any, trial_dir: Path, trial_nu
             [
                 "#!/usr/bin/env bash",
                 "set -o pipefail",
+                "unset PYTHONPATH",
+                "unset PYTHONHOME",
+                "export PYTHONNOUSERSITE=1",
                 "export PYTHONUNBUFFERED=1",
                 "export HYDRA_FULL_ERROR=1",
                 f"cd {args.repo_dir}",
-                "source /home/leet/miniforge3/etc/profile.d/conda.sh",
-                "conda activate TopTransformer",
-                'export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH:-}"',
+                "unset PYTHONPATH",
+                "unset PYTHONHOME",
+                "export PYTHONNOUSERSITE=1",
                 "hostname",
                 "date",
                 f"bash {command_script}",
@@ -47,10 +50,12 @@ def write_condor_files(cfg: dict[str, Any], args: Any, trial_dir: Path, trial_nu
         f"output = {trial_dir / 'condor.stdout.log'}",
         f"error = {trial_dir / 'condor.stderr.log'}",
         f"log = {trial_dir / 'condor.log'}",
-        f"getenv = {str(condor_cfg.get('getenv', True)).lower()}",
-        f"request_cpus = {condor_cfg.get('request_cpus', 8)}",
-        f"request_memory = {condor_cfg.get('request_memory', '24GB')}",
-        f"request_disk = {condor_cfg.get('request_disk', '40GB')}",
+        f"getenv = {str(condor_cfg.get('getenv', False)).lower()}",
+        f"should_transfer_files = {condor_cfg.get('should_transfer_files', 'IF_NEEDED')}",
+        f"when_to_transfer_output = {condor_cfg.get('when_to_transfer_output', 'ON_EXIT')}",
+        f"request_cpus = {condor_cfg.get('request_cpus', 1)}",
+        f"request_memory = {condor_cfg.get('request_memory', '12GB')}",
+        f"request_disk = {condor_cfg.get('request_disk', '12GB')}",
     ]
     request_gpus = int(condor_cfg.get("request_gpus", 1 if args.accelerator == "gpu" else 0))
     if request_gpus > 0:
@@ -73,14 +78,7 @@ def submit_condor(submit_file: Path, trial_dir: Path, *, retries: int = 3, retry
     last_error = "condor_submit failed"
     for attempt in range(1, max(int(retries), 1) + 1):
         result = subprocess.run(["condor_submit", str(submit_file)], text=True, capture_output=True, check=False)
-        attempts.append(
-            {
-                "attempt": attempt,
-                "returncode": result.returncode,
-                "stdout": result.stdout[-4000:],
-                "stderr": result.stderr[-4000:],
-            }
-        )
+        attempts.append({"attempt": attempt, "returncode": result.returncode, "stdout": result.stdout[-4000:], "stderr": result.stderr[-4000:]})
         (trial_dir / "condor_submit_attempts.json").write_text(json.dumps(attempts, indent=2, sort_keys=True) + "\n")
         if result.returncode == 0:
             break

@@ -13,7 +13,7 @@ if str(REPO_DIR) not in sys.path:
 
 try:
     import optuna
-except ImportError as exc:  # pragma: no cover
+except ImportError as exc:
     raise SystemExit("Optuna is not installed. Install with: python -m pip install optuna") from exc
 
 from tuning.condor_backend import condor_job_running, submit_condor, write_condor_files
@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--accelerator", choices=["gpu", "cpu"], default=None)
     parser.add_argument("--device", choices=["gpu", "cpu", "cuda"], default=None)
     parser.add_argument("--devices", type=int, default=None)
+    parser.add_argument("--python-executable", default=None)
     parser.add_argument("--dry-run", type=str_to_bool, default=False)
     parser.add_argument("--resume", type=str_to_bool, default=True)
     parser.add_argument("--seed", type=int, default=42)
@@ -51,6 +52,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--submit-retry-sleep", type=int, default=60)
     args = parser.parse_args()
     args.repo_dir = REPO_DIR
+    args.python_executable = args.python_executable or "/home/leet/miniforge3/envs/TopTransformer/bin/python"
     return args
 
 
@@ -60,6 +62,38 @@ def _none_or_int(value: str) -> int | None:
     return int(value)
 
 
+def _safe_user_attr(trial, key: str, value: Any) -> None:
+    try:
+        trial.set_user_attr(key, safe_trial_attr(value))
+    except Exception as exc:
+        sys.stderr.write(f"[WARN] could not write user_attr {key!r}: {safe_trial_attr(exc)}\n")
+
+
+def _tell_fail_safely(study, trial, reason: Any, trial_dir: Path | None = None) -> None:
+    if trial_dir is not None:
+        try:
+            (trial_dir / "failure_reason.txt").write_text(str(reason)[-8000:] + "\n")
+        except Exception:
+            pass
+    _safe_user_attr(trial, "failure_reason", reason)
+    try:
+        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+    except Exception as exc:
+        sys.stderr.write(f"[WARN] could not mark trial failed: {safe_trial_attr(exc)}\n")
+
+
+def _tell_value_safely(study, trial, value: float, trial_dir: Path | None = None) -> None:
+    try:
+        study.tell(trial, float(value))
+    except Exception as exc:
+        if trial_dir is not None:
+            try:
+                (trial_dir / "tell_failure.txt").write_text(str(exc)[-8000:] + "\n")
+            except Exception:
+                pass
+        sys.stderr.write(f"[WARN] could not tell trial value: {safe_trial_attr(exc)}\n")
+
+
 def main() -> None:
     args = parse_args()
     cfg = load_yaml(args.study_config)
@@ -67,6 +101,7 @@ def main() -> None:
     if args.fixed_candidate_payloads and args.n_trials > len(args.fixed_candidate_payloads):
         print(f"Reducing n_trials from {args.n_trials} to {len(args.fixed_candidate_payloads)} fixed candidates.")
         args.n_trials = len(args.fixed_candidate_payloads)
+
     study_dir = args.repo_dir / "tuning_studies" / args.study_name
     study_dir.mkdir(parents=True, exist_ok=True)
     (study_dir / "trials").mkdir(exist_ok=True)
@@ -123,7 +158,9 @@ def _run_condor_study(study, cfg: dict[str, Any], args: argparse.Namespace, stud
             value = float(trial.number)
             payload = {"objective": value, "dry_run": True, "trial_params": params}
             (trial_dir / "objective.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-            study.tell(trial, value)
+            _safe_user_attr(trial, "trial_dir", trial_dir)
+            _safe_user_attr(trial, "dry_run", True)
+            _tell_value_safely(study, trial, value, trial_dir)
         return
 
     poll_interval = int((cfg.get("condor", {}) or {}).get("poll_interval_seconds", 60))
@@ -142,7 +179,7 @@ def _run_condor_study(study, cfg: dict[str, Any], args: argparse.Namespace, stud
             if condor_job_running(record["job_id"]):
                 still_active.append(record)
                 continue
-            _finish_condor_trial(study, cfg, record)
+            _finish_remote_trial(study, cfg, record, "Condor")
         active = still_active
         if active:
             time.sleep(poll_interval)
@@ -164,9 +201,9 @@ def _run_slurm_study(study, cfg: dict[str, Any], args: argparse.Namespace, study
             (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "dry_run": True}, indent=2, sort_keys=True) + "\n")
             payload = {"objective": value, "dry_run": True, "trial_params": params, "raw_metrics": metrics}
             (trial_dir / "objective.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-            trial.set_user_attr("trial_dir", safe_trial_attr(trial_dir))
-            trial.set_user_attr("dry_run", True)
-            study.tell(trial, value)
+            _safe_user_attr(trial, "trial_dir", trial_dir)
+            _safe_user_attr(trial, "dry_run", True)
+            _tell_value_safely(study, trial, value, trial_dir)
         return
 
     poll_interval = int((cfg.get("slurm", {}) or {}).get("poll_interval_seconds", 60))
@@ -185,7 +222,7 @@ def _run_slurm_study(study, cfg: dict[str, Any], args: argparse.Namespace, study
             if slurm_job_running(record["job_id"]):
                 still_active.append(record)
                 continue
-            _finish_slurm_trial(study, cfg, record)
+            _finish_remote_trial(study, cfg, record, "Slurm")
         active = still_active
         if active:
             time.sleep(poll_interval)
@@ -203,8 +240,7 @@ def _submit_one_condor_trial(study, cfg: dict[str, Any], args: argparse.Namespac
     try:
         job_id = submit_condor(submit_file, trial_dir, retries=args.submit_retries, retry_sleep_seconds=args.submit_retry_sleep)
     except Exception as exc:
-        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
-        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+        _tell_fail_safely(study, trial, exc, trial_dir)
         return None
     return {"trial": trial, "trial_dir": trial_dir, "params": params, "job_id": job_id}
 
@@ -221,20 +257,50 @@ def _submit_one_slurm_trial(study, cfg: dict[str, Any], args: argparse.Namespace
     try:
         job_id = submit_slurm(submit_file, trial_dir, retries=args.submit_retries, retry_sleep_seconds=args.submit_retry_sleep)
     except Exception as exc:
-        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
-        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+        _tell_fail_safely(study, trial, exc, trial_dir)
         return None
     return {"trial": trial, "trial_dir": trial_dir, "params": params, "job_id": job_id}
+
+
+def _finish_remote_trial(study, cfg: dict[str, Any], record: dict[str, Any], scheduler: str) -> None:
+    trial = record["trial"]
+    trial_dir = record["trial_dir"]
+    params = record["params"]
+    try:
+        exit_path = trial_dir / "trial_exit_code.txt"
+        raw = exit_path.read_text().strip() if exit_path.exists() else "1"
+        exit_code = int(raw) if raw else 1
+
+        metrics: dict[str, float] = {}
+        diagnostics: dict[str, Any] = {}
+        try:
+            metrics, diagnostics = read_trial_metrics(trial_dir)
+        except Exception as exc:
+            diagnostics = {"metric_read_error": str(exc)}
+
+        if metrics:
+            (trial_dir / "metrics.json").write_text(
+                json.dumps({"metrics": metrics, "diagnostics": diagnostics, "remote_exit_code": exit_code}, indent=2, sort_keys=True) + "\n"
+            )
+            objective_payload = compute_objective(metrics, cfg.get("objective", {}), params=params, output_path=trial_dir / "objective.json")
+            if exit_code != 0:
+                _safe_user_attr(trial, "nonzero_exit_code", exit_code)
+                _safe_user_attr(trial, "nonzero_exit_note", f"{scheduler} exited nonzero but metrics were readable")
+            _tell_value_safely(study, trial, float(objective_payload["objective"]), trial_dir)
+            return
+
+        if exit_code != 0:
+            raise RuntimeError(f"{scheduler} trial exited with {exit_code} and no readable metrics")
+        raise RuntimeError(f"{scheduler} trial exited with 0 but no readable metrics")
+    except Exception as exc:
+        _tell_fail_safely(study, trial, exc, trial_dir)
 
 
 def _load_fixed_candidates(path: Path | None) -> list[dict[str, Any]]:
     if path is None:
         return []
     payload = json.loads(path.read_text())
-    if isinstance(payload, dict):
-        candidates = payload.get("candidates", [])
-    else:
-        candidates = payload
+    candidates = payload.get("candidates", []) if isinstance(payload, dict) else payload
     out: list[dict[str, Any]] = []
     for item in candidates:
         params = item.get("trial_params", item.get("params", item)) if isinstance(item, dict) else {}
@@ -251,45 +317,17 @@ def _params_for_trial(trial, cfg: dict[str, Any], args: argparse.Namespace) -> d
         params = args.fixed_candidate_payloads[trial.number]
         for key, value in params.items():
             trial.suggest_categorical(key, [value])
-        trial.set_user_attr("fixed_candidate_index", trial.number)
+        _safe_user_attr(trial, "fixed_candidate_index", trial.number)
         return params
     return suggest_params(trial, cfg.get("search_space", {}) or {})
 
 
 def _finish_condor_trial(study, cfg: dict[str, Any], record: dict[str, Any]) -> None:
-    trial = record["trial"]
-    trial_dir = record["trial_dir"]
-    params = record["params"]
-    try:
-        exit_path = trial_dir / "trial_exit_code.txt"
-        exit_code = int(exit_path.read_text().strip()) if exit_path.exists() else 1
-        if exit_code != 0:
-            raise RuntimeError(f"Condor trial exited with {exit_code}")
-        metrics, diagnostics = read_trial_metrics(trial_dir)
-        (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "diagnostics": diagnostics}, indent=2, sort_keys=True) + "\n")
-        objective_payload = compute_objective(metrics, cfg.get("objective", {}), params=params, output_path=trial_dir / "objective.json")
-        study.tell(trial, float(objective_payload["objective"]))
-    except Exception as exc:
-        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
-        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+    _finish_remote_trial(study, cfg, record, "Condor")
 
 
 def _finish_slurm_trial(study, cfg: dict[str, Any], record: dict[str, Any]) -> None:
-    trial = record["trial"]
-    trial_dir = record["trial_dir"]
-    params = record["params"]
-    try:
-        exit_path = trial_dir / "trial_exit_code.txt"
-        exit_code = int(exit_path.read_text().strip()) if exit_path.exists() and exit_path.read_text().strip() else 1
-        if exit_code != 0:
-            raise RuntimeError(f"Slurm trial exited with {exit_code}")
-        metrics, diagnostics = read_trial_metrics(trial_dir)
-        (trial_dir / "metrics.json").write_text(json.dumps({"metrics": metrics, "diagnostics": diagnostics}, indent=2, sort_keys=True) + "\n")
-        objective_payload = compute_objective(metrics, cfg.get("objective", {}), params=params, output_path=trial_dir / "objective.json")
-        study.tell(trial, float(objective_payload["objective"]))
-    except Exception as exc:
-        trial.set_user_attr("failure_reason", safe_trial_attr(exc))
-        study.tell(trial, state=optuna.trial.TrialState.FAIL)
+    _finish_remote_trial(study, cfg, record, "Slurm")
 
 
 if __name__ == "__main__":

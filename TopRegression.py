@@ -12,7 +12,7 @@ from src.utils.PlotRegression import plot_regression_predictions
 from src.utils.utils import log_memory, setup_logging, model_factory, dataset_factory
 
 
-@hydra.main(version_base=None, config_path="configs", config_name="top_regression")
+@hydra.main(version_base=None, config_path="configs", config_name="topreg_flow_mmd")
 def main(cfg: DictConfig) -> None:
     start_time = time.time()
     logger = setup_logging(cfg)

@@ -516,7 +516,13 @@ class TransformerModel(L.LightningModule):
             shared_top_head=bool(config.model.get("shared_top_head", True)),
             output_dim=self.target_dim,
         )
-        self.criterion = nn.HuberLoss(delta=float(config.train.get("huber_delta", 1.0)))
+        deterministic_loss = str(config.train.get("loss", "huber")).lower()
+        if deterministic_loss in {"mse", "l2"}:
+            self.criterion = nn.MSELoss()
+        elif deterministic_loss in {"smooth_l1", "huber"}:
+            self.criterion = nn.HuberLoss(delta=float(config.train.get("huber_delta", 1.0)))
+        else:
+            raise ValueError("train.loss for deterministic mode must be one of: huber, smooth_l1, mse.")
         self.flow = None
         self.flow_context_projection = None
         self.aux_mttbar_head = None

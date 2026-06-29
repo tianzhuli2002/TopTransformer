@@ -1,0 +1,242 @@
+base:
+  config_name: top_regression_system_logdelta_tailaware_full
+  experiment_prefix: Optuna_TopFlow_ShapeMMD_SystemLogDelta_UChicago_v4_2M
+  entrypoint: TopRegression.py
+data:
+  train_h5: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_even.h5
+  predict_h5: /data/leet/TopTransformer/data/TtbarDilepton_TopRegression_partonic_truth_9M_odd_100k.h5
+  target_basis: ttbar_system_logdelta_s2
+  output_dim: 8
+  cache_enabled: true
+  cache_naming: simple
+  cache_dir: /data/leet/TopTransformer/data/.transformer_cache/shape_mmd_system_logdelta_uchicago_v4_2M_standard
+  build_cache_if_missing: true
+resources:
+  train_batch_size: 512
+  val_batch_size: 1024
+  test_batch_size: 512
+  train_num_workers: 0
+  val_num_workers: 0
+  test_num_workers: 0
+  predict_num_workers: 0
+  accelerator: gpu
+  devices: 1
+  precision: 32-true
+trial:
+  max_epochs: 30
+  limit_events: 2000000
+  predict_on_odd: true
+  predict_max_events: 100000
+  flow_sample_count: 64
+  save_flow_samples: false
+  run_plot: true
+objective:
+  direction: minimize
+  missing_metric_policy: penalty
+  missing_metric_penalty: 1000000.0
+  terms:
+    response_1000_1500:
+      metric: shape_pred_mttbar_sample_mean_response_bin_1000_1500
+      fallback_metrics:
+      - val_mttbar_sample_mean_response_mean_bin_1000_1500
+      - val_mttbar_sample_mean_response_bin_1000_1500
+      weight: 3.0
+      target_value: 1.0
+      transform: abs_difference
+    response_gt1500:
+      metric: shape_pred_mttbar_sample_mean_response_bin_gt_1500
+      fallback_metrics:
+      - val_mttbar_sample_mean_response_mean_bin_gt_1500
+      - val_mttbar_sample_mean_response_bin_gt_1500
+      weight: 5.0
+      target_value: 1.0
+      transform: abs_difference
+    q50_response_gt1500:
+      metric: shape_pred_mttbar_q50_response_bin_gt_1500
+      fallback_metrics:
+      - val_mttbar_q50_response_mean_bin_gt_1500
+      - val_mttbar_q50_response_bin_gt_1500
+      weight: 2.0
+      target_value: 1.0
+      transform: abs_difference
+    spectrum_gt1500:
+      metric: shape_q50_spectrum_ratio_gt_1500
+      weight: 3.0
+      target_value: 1.0
+      transform: abs_difference
+    migration_gt1500_down:
+      metric: shape_q50_truth_gt_1500_to_pred_1000_1500_frac
+      weight: 4.0
+      transform: minimize
+    pit_mean:
+      metric: val_mttbar_truth_pit_mean
+      weight: 0.5
+      target_value: 0.5
+      transform: abs_difference
+    coverage68:
+      metric: val_mttbar_sample_68_coverage
+      weight: 0.5
+      target_value: 0.68
+      transform: abs_difference
+    mae_guard:
+      metric: val_mttbar_sample_mean_mae
+      weight: 0.0005
+      transform: minimize
+    nll_guard:
+      metric: val_nll
+      weight: 0.2
+      transform: minimize
+search_space:
+  train.nll_weighting.alpha:
+    type: float
+    low: 0.7
+    high: 1.0
+  train.nll_weighting.max_weight:
+    type: categorical
+    choices:
+    - 2.0
+    - 3.0
+  model.flow.training_sample_loss.loss_weight:
+    type: categorical
+    choices:
+    - 0.0
+    - 0.005
+    - 0.01
+    - 0.02
+    - 0.03
+  model.flow.training_sample_loss.tail_weight_max:
+    type: categorical
+    choices:
+    - 3.0
+    - 5.0
+    - 7.5
+  train.observable_losses.q50_log_mttbar.weight:
+    type: categorical
+    choices:
+    - 0.03
+    - 0.05
+  train.observable_losses.crps_log_mttbar.weight:
+    type: categorical
+    choices:
+    - 0.01
+    - 0.02
+  train.observable_losses.mttbar_response.weight:
+    type: categorical
+    choices:
+    - 0.05
+    - 0.1
+    - 0.2
+  train.observable_losses.mmd_top_system.weight:
+    type: categorical
+    choices:
+    - 0.02
+    - 0.05
+    - 0.1
+  train.observable_losses.mmd_top_system.max_samples:
+    type: categorical
+    choices:
+    - 512
+    - 1024
+fixed_overrides:
+  general.mode: train
+  general.device: gpu
+  model.output_mode: flow
+  model.output_dim: 8
+  dataset.target.training_parameterisation: ttbar_system_logdelta_s2
+  dataset.target.output_dim: 8
+  dataset.target.scaler: standard
+  dataset.target.fixed_top_mass.enabled: false
+  dataset.cache.enabled: true
+  dataset.cache.naming: simple
+  train.nll_weighting.enabled: true
+  train.nll_weighting.min_weight: 1.0
+  train.nll_weighting.normalize_mean: true
+  train.tail_sampler.enabled: true
+  train.tail_sampler.variable: truth_mttbar
+  train.tail_sampler.bin_edges:
+  - 250.0
+  - 600.0
+  - 1000.0
+  - 1500.0
+  - .inf
+  train.tail_sampler.bin_fractions:
+  - 0.5
+  - 0.25
+  - 0.2
+  - 0.05
+  train.tail_sampler.replacement: true
+  train.tail_sampler.seed: 12345
+  train.tail_sampler.min_bin_count: 1
+  train.tail_sampler.natural_mixture_fraction: 0.5
+  model.auxiliary.mttbar.enabled: true
+  model.auxiliary.mttbar.loss_weight: 0.05
+  model.flow.training_sample_loss.enabled: true
+  model.flow.training_sample_loss.num_samples: 4
+  model.flow.training_sample_loss.estimator: sample_mean
+  model.flow.training_sample_loss.loss: smooth_l1
+  model.flow.training_sample_loss.beta: 50.0
+  model.flow.training_sample_loss.tail_weight_alpha: 0.75
+  model.flow.training_sample_loss.tail_weight_reference: 600.0
+  model.flow.training_sample_loss.detach_samples: false
+  model.flow.training_sample_loss.run_on_validation: false
+  model.flow.tail_conditioning.enabled: true
+  model.flow.tail_conditioning.bin_edges:
+  - 250.0
+  - 600.0
+  - 1000.0
+  - 1500.0
+  - .inf
+  model.flow.tail_conditioning.use_bin_logits: true
+  model.flow.tail_conditioning.use_log_mttbar_regression: true
+  model.flow.tail_conditioning.feed_into_flow: true
+  model.flow.tail_conditioning.bin_embedding_dim: 8
+  model.flow.tail_conditioning.regression_embedding_dim: 8
+  model.flow.tail_conditioning.loss_weight_class: 0.05
+  model.flow.tail_conditioning.loss_weight_regression: 0.03
+  train.observable_losses.q50_log_mttbar.enabled: true
+  train.observable_losses.crps_log_mttbar.enabled: true
+  train.observable_losses.mttbar_response.enabled: true
+  train.observable_losses.mmd_top_system.enabled: true
+  train.observable_losses.mmd_top_system.source: component_central
+  train.observable_losses.mmd_top_system.kernel: rq_multiscale
+  train.observable_losses.mmd_top_system.bandwidths:
+  - 0.1
+  - 0.2
+  - 0.5
+  - 0.9
+  - 1.4
+  - 2.0
+  train.observable_losses.mmd_top_system.use_scaled_features: true
+  train.observable_losses.mmd_top_system.groups:
+  - name: ttbar_px_py
+    variables:
+    - px_ttbar
+    - py_ttbar
+  - name: topstar_px_py
+    variables:
+    - px_topstar
+    - py_topstar
+  - name: ttbar_pz_topstar_pz
+    variables:
+    - pz_ttbar
+    - pz_topstar
+  - name: topstar_energies
+    variables:
+    - E_topstar
+    - E_antitopstar
+  - name: log_mttbar_ptttbar
+    variables:
+    - log_mttbar
+    - pt_ttbar
+  predict.mttbar_summary: sample_mean
+  plotting.make_png: false
+condor:
+  request_cpus: 1
+  request_memory: 12GB
+  request_disk: 12GB
+  request_gpus: 1
+  requirements: ''
+  getenv: false
+  universe: vanilla
+  poll_interval_seconds: 60
+  max_runtime_hours: 24

@@ -12,13 +12,13 @@ data:
   cache_dir: /data/leet/TopTransformer/data/.transformer_cache/shape_mmd_system_logdelta_uchicago_2M
   build_cache_if_missing: true
 resources:
-  train_batch_size: 2048
-  val_batch_size: 4096
-  test_batch_size: 2048
-  train_num_workers: 8
-  val_num_workers: 4
-  test_num_workers: 2
-  predict_num_workers: 2
+  train_batch_size: 512
+  val_batch_size: 1024
+  test_batch_size: 512
+  train_num_workers: 0
+  val_num_workers: 0
+  test_num_workers: 0
+  predict_num_workers: 0
   accelerator: gpu
   devices: 1
   precision: 32-true
@@ -234,10 +234,14 @@ fixed_overrides:
     - pt_ttbar
   predict.mttbar_summary: sample_mean
   plotting.make_png: false
+  dataset.train_num_workers: 0
+  dataset.val_num_workers: 0
+  dataset.test_num_workers: 0
+  dataset.predict_num_workers: 0
 condor:
-  request_cpus: 12
-  request_memory: 64GB
-  request_disk: 80GB
+  request_cpus: 4
+  request_memory: 32GB
+  request_disk: 40GB
   request_gpus: 1
   requirements: ''
   getenv: true
